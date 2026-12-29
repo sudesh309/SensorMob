@@ -6,17 +6,22 @@ the core tests ran as ARM code under QEMU.
 
 ## Install
 
-On a PC with this repository (see [BUILD_GUIDE.md](BUILD_GUIDE.md)):
+You need `sensbridge-boards.tar.gz`. To make it on a PC with this repository
+(see [BUILD_GUIDE.md](BUILD_GUIDE.md)), it is then in `target/`:
 
 ```bash
-scripts/build-edge.sh
+scripts/build-edge.sh package
+```
+
+Copy it to the Pi, and there:
+
+```bash
+tar xzf sensbridge-boards.tar.gz
 ```
 
 ```bash
-rsync -aR scripts/install-edge.sh edge-node/deploy target/aarch64-unknown-linux-musl/release/sensbridge-pi PI_USER@PI_ADDRESS:sensbridge/
+cd sensbridge
 ```
-
-On the Pi, inside `~/sensbridge`:
 
 ```bash
 sudo scripts/install-edge.sh install pi

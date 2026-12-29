@@ -40,6 +40,13 @@ arduino-cli core install arduino:zephyr
 arduino-cli lib install Arduino_RouterBridge
 ```
 
+The board package contains the complete sketch in the folder `sensbridge_mcu`.
+It builds without this repository:
+
+```bash
+arduino-cli compile --fqbn arduino:zephyr:unoq sensbridge_mcu
+```
+
 Built with arduino-cli 1.6.1, core 1.1.0 and Arduino_RouterBridge 0.4.4: 88 kB
 of program memory (11 %) and 40 kB of RAM (15 %); with the two I2C and SPI
 examples 97 kB and 46 kB.

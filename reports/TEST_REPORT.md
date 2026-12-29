@@ -1,0 +1,73 @@
+# Test and validation report
+
+2026-12-29, version 0.1.0. **No test ran on a physical phone, Raspberry Pi or
+UNO Q.** All readings were generated or came from the emulator.
+
+## Results
+
+| Level | What | Result |
+|---|---|---|
+| Host | `cargo test --workspace` | 134 passed |
+| Host | Kotlin bindings on the JVM with a real daemon | 3 passed |
+| Host | App tests (Robolectric) with the real core and a real daemon | 11 passed |
+| Host | Sketch with an imitated Arduino core, I2C and SPI chips | passed |
+| Host | Sketch with Arduino's real library and router, and our service | 2 passed |
+| ARM code under QEMU | core, protocol, recorder, drivers | 119 passed |
+| Android 14 emulator | Keystore, sensor, camera to MP4, daemon both ways | 4 passed |
+| Android 14 emulator | release build with code shrinking: start, sensor page, switch a sensor on | works |
+| Build | firmware for the UNO Q with Arduino's tools | 88 kB flash, 40 kB RAM |
+| Build | daemons for 64-bit ARM | build, start under QEMU |
+| Lint | clippy; Android lint | clean; 0 errors, 6 warnings |
+
+Android's warnings: three constants that older versions ignore, target version
+36 instead of the newest, a wake lock without a time limit (held only while
+recording or connected), and the permission for high sensor rates.
+
+The tests of the daemons and of the Python and C++ clients do not run under
+QEMU, because they start further programs.
+
+## Load on one PC
+
+`sb-perf`: a simulated phone and board on one machine, over the loopback
+interface. 8 sensors with 3 values at 200 Hz in each direction, video data of
+8 Mbit/s, recording on. These figures show the cost of the software, **not what
+a phone or a board achieves**.
+
+| | 30 seconds | 30 minutes |
+|---|---|---|
+| Readings each way | 48,000 | 2,880,000 |
+| Frames | 900 | 54,000 |
+| Missing or dropped | 0 | 0 |
+| Recorded | 96,900 of 96,900 | 5,814,000 of 5,814,000 |
+| Delay of readings, median and 99 % | 7.2 ms, 12.9 ms up; 7.8 ms, 15.2 ms down | 7.0 ms, 13.5 ms up; 7.6 ms, 15.2 ms down |
+| Delay of video frames, median and 99 % | 1.8 ms, 2.2 ms | 1.7 ms, 4.3 ms |
+| Processor, both nodes | 8.4 % of one core | 7.3 % of one core |
+
+Up to 10 ms of the delay is intended: readings wait to be sent together. The
+delay in the long run covers the first 2,000,000 readings each way. Memory
+stayed constant once the tool's own list of delays was full.
+
+## Serial line of the UNO Q
+
+Measured on a PC with the line slowed down to 115200 baud, 6 inputs:
+
+| Asked for, each | Readings per second | Share |
+|---|---|---|
+| 25 Hz | 149 | 99 % |
+| 50 Hz | 301 | 100 % |
+| 100 Hz | 599 | 100 % |
+| 200 Hz | 838 | 70 %, the rest reported as lost |
+
+## Defects found by these tests and corrected
+
+- A slow app delayed control messages by up to 35 s (emulator).
+- `analogRead` errors would have been sent as readings (Arduino's source).
+- After a restart of the router, Linux could not reach the sketch (real router).
+- At 100 Hz on 6 inputs, 43 % of the readings were skipped without notice (real
+  router).
+- The installer did not give the service access to the router (router's source).
+- Choosing another connection briefly showed the device as disconnected.
+
+## Not tested
+
+See [KNOWN_LIMITATIONS.md](../docs/KNOWN_LIMITATIONS.md).
