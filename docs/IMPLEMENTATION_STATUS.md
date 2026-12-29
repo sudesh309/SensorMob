@@ -12,7 +12,7 @@ Updated 2026-12-29. For whoever continues, person or tool.
 | 5 UNO Q | done; not run on a board |
 | 6 Integration | done on one PC and in the emulator; **open on hardware** |
 | 7 Hardening | hostile input, limits, 30-minute load done; long runs on devices open |
-| 8 Documentation and release | documents and automatic releases done; licence, signing key and hardware results open |
+| 8 Documentation and release | documents and automatic releases done; signing key and hardware results open |
 
 Results: [TEST_REPORT.md](../reports/TEST_REPORT.md). GitHub repeats the host, ARM,
 firmware and app tests for every pull request ([BUILD_GUIDE.md](BUILD_GUIDE.md)).
@@ -20,8 +20,7 @@ firmware and app tests for every pull request ([BUILD_GUIDE.md](BUILD_GUIDE.md))
 ## Blockers
 
 1. No phone, Raspberry Pi or UNO Q was available.
-2. The owner has not chosen a licence.
-3. The owner has to create the signing key for the app and store it as a GitHub
+2. The owner has to create the signing key for the app and store it as a GitHub
    secret ([BUILD_GUIDE.md](BUILD_GUIDE.md)). Until then releases have a throwaway key.
 
 ## Next task

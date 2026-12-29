@@ -2,22 +2,25 @@
 # not withhold the APK.
 #
 # Pull requests: a test APK on the run's page, signed with a key for that run.
-# main, or on demand from main: an APK under "Releases", signed with the
-# owner's key if the repository has the secrets APK_KEYSTORE_BASE64 and
-# APK_KEYSTORE_PASSWORD. See docs/BUILD_GUIDE.md.
+# main, or on demand from main: a new release with the APK.
+# A release published by hand: the APK is added to it.
+# Releases are signed with the owner's key if the repository has the secrets
+# APK_KEYSTORE_BASE64 and APK_KEYSTORE_PASSWORD. See docs/BUILD_GUIDE.md.
 name: Android APK
 
 on:
   pull_request:
   push:
     branches: [main]
+  release: # not triggered by the releases that this workflow makes
+    types: [published]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: apk-${{ github.event.pull_request.number || github.sha }}
+  group: apk-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -34,7 +37,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      RELEASE: ${{ github.ref == 'refs/heads/main' }}
+      RELEASE: ${{ github.ref == 'refs/heads/main' || github.event_name == 'release' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,6 +48,15 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK" >>"$GITHUB_ENV"
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK" >/dev/null
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - name: Keep downloaded libraries for the next run
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: # Maven Central refuses clients that download everything again and again
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+            ~/.m2/repository/org/robolectric
+          key: gradle-apk-${{ hashFiles('android-app/**/*.gradle.kts', 'android-app/gradle/wrapper/gradle-wrapper.properties', 'tests/kotlin-bindings/*.gradle.kts') }}
+          restore-keys: gradle-
       - name: Build
         run: |
           out=android-app/app/build/outputs/apk
@@ -62,7 +74,7 @@ jobs:
           path: "*.apk"
           archive: false # the APK itself, not a ZIP around it
           if-no-files-found: error
-          retention-days: ${{ github.ref == 'refs/heads/main' && 1 || 30 }}
+          retention-days: ${{ env.RELEASE == 'true' && 1 || 30 }}
       - name: Show the link
         if: env.RELEASE != 'true'
         env:
@@ -79,7 +91,7 @@ jobs:
   publish:
     name: Sign and publish
     needs: apk
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.event_name == 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -104,7 +116,14 @@ jobs:
             scripts/sign-apk.sh unsigned.apk SensBridge.apk | tee signature.txt
             echo "Installs over earlier releases that have the same signing key, and keeps their data." >updates.txt
           fi
-      - name: Publish
+      - name: Add to the release made by hand
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" SensBridge.apk --clobber
+      - name: Publish a new release
+        if: github.event_name != 'release'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

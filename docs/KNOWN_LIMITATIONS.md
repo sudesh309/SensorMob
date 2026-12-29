@@ -43,4 +43,3 @@
 
 - Four dependencies are reported as unmaintained, without a known vulnerability.
 - The automatic tests on GitHub cover neither the Android emulator nor hardware.
-- No licence has been chosen, so others have no right to use the code yet.
