@@ -1,0 +1,19 @@
+[package]
+name = "sb-mcu-bridge"
+description = "SensBridge MPU-MCU bridge protocol, Linux side"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+crc32fast.workspace = true
+base64.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+sb-mcu-sim.workspace = true
+proptest.workspace = true

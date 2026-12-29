@@ -9,6 +9,8 @@ members = [
     "rust-core/transport",
     "rust-core/recorder",
     "rust-core/core-api",
+    "uno-q-firmware/bridge-protocol",
+    "uno-q-firmware/bridge-protocol/host-sim",
 ]
 
 [workspace.package]
@@ -29,6 +31,7 @@ sb-core = { path = "rust-core/core-api" }
 sb-edge-common = { path = "edge-node/common" }
 sb-sensor-bridge = { path = "edge-node/sensor-bridge" }
 sb-mcu-bridge = { path = "uno-q-firmware/bridge-protocol" }
+sb-mcu-sim = { path = "uno-q-firmware/bridge-protocol/host-sim" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -44,6 +47,7 @@ zeroize = { version = "1", features = ["derive"] }
 getrandom = "0.4"
 rustix = { version = "1", features = ["fs", "time", "net", "system"] }
 log = "0.4"
+base64 = "0.22"
 tempfile = "3"
 proptest = "1"
 
