@@ -159,10 +159,10 @@ impl<'a> Cursor<'a> {
     fn f32(&mut self) -> Result<f32, FrameError> {
         Ok(f32::from_bits(self.u32()?))
     }
-    fn text(&mut self) -> Result<String, FrameError> {
+    fn text(&mut self, may_be_empty: bool) -> Result<String, FrameError> {
         let n = self.u8()? as usize;
         let s = std::str::from_utf8(self.take(n)?).map_err(|_| FrameError::Payload)?;
-        if s.is_empty() || s.chars().any(char::is_control) {
+        if (s.is_empty() && !may_be_empty) || s.chars().any(char::is_control) {
             return Err(FrameError::Payload);
         }
         Ok(s.to_owned())
@@ -196,9 +196,9 @@ impl McuSensorInfo {
             range_max: known(c.f32()?),
             resolution: known(c.f32()?),
             max_rate_hz: c.u32()? as f64 / 1000.0,
-            name: c.text()?,
-            kind: c.text()?,
-            unit: c.text()?,
+            name: c.text(false)?,
+            kind: c.text(false)?,
+            unit: c.text(true)?,
         };
         c.end()?;
         if s.id == 0 || !(1..=32).contains(&s.channels) || s.max_rate_hz <= 0.0 {

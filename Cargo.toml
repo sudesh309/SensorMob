@@ -13,6 +13,7 @@ members = [
     "edge-node/common",
     "edge-node/raspberry-pi",
     "edge-node/uno-q",
+    "tests/integration",
     "uno-q-firmware/bridge-protocol",
     "uno-q-firmware/bridge-protocol/host-sim",
 ]
@@ -35,6 +36,7 @@ sb-core = { path = "rust-core/core-api" }
 sb-edge-common = { path = "edge-node/common" }
 sb-sensor-bridge = { path = "edge-node/sensor-bridge" }
 sb-mcu-bridge = { path = "uno-q-firmware/bridge-protocol" }
+sb-phone-sim = { path = "tests/integration" }
 sb-mcu-sim = { path = "uno-q-firmware/bridge-protocol/host-sim" }
 
 serde = { version = "1", features = ["derive"] }
@@ -49,7 +51,7 @@ x25519-dalek = { version = "3", features = ["static_secrets", "zeroize"] }
 chacha20poly1305 = "0.11"
 zeroize = { version = "1", features = ["derive"] }
 getrandom = "0.4"
-rustix = { version = "1", features = ["fs", "time", "net", "system"] }
+rustix = { version = "1", features = ["fs", "time", "net", "system", "process"] }
 log = "0.4"
 base64 = "0.22"
 toml = "0.9"

@@ -9,7 +9,7 @@ struct Raw {
 }
 
 unsafe extern "C" {
-    fn sim_new(boot_id: u32) -> *mut Raw;
+    fn sim_new() -> *mut Raw;
     fn sim_free(s: *mut Raw);
     fn sim_advance(s: *mut Raw, us: u64);
     fn sim_now(s: *const Raw) -> u64;
@@ -43,8 +43,10 @@ impl Drop for SimMcu {
 
 // SAFETY (all calls below): `self.0` is a live allocation from `sim_new`.
 impl SimMcu {
-    pub fn new(boot_id: u32) -> Self {
-        let p = unsafe { sim_new(boot_id) };
+    /// A freshly reset board.
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        let p = unsafe { sim_new() };
         assert!(!p.is_null());
         Self(p)
     }

@@ -77,7 +77,6 @@ typedef struct {
 
 typedef struct {
     sb_platform os;
-    uint32_t boot_id;
     uint16_t tx_seq;
     bool linked;            /* MPU answered since it was last lost */
     uint64_t last_rx_us, last_hello_us, last_health_us, last_info_us;
@@ -88,8 +87,7 @@ typedef struct {
     sb_slot slots[SB_MAX_SENSORS];
 } sb_bridge;
 
-/* boot_id should differ after every reset (e.g. hardware RNG). */
-void sb_init(sb_bridge *b, const sb_platform *os, uint32_t boot_id);
+void sb_init(sb_bridge *b, const sb_platform *os);
 /* `info` must stay valid. Returns false when full or invalid. */
 bool sb_add_sensor(sb_bridge *b, const sb_sensor *info);
 /* Queue one sample; `values` holds info->channels entries. While the MPU is

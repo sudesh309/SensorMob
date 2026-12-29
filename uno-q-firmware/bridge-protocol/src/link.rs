@@ -42,7 +42,8 @@ struct PendingConfig {
 #[derive(Default)]
 pub struct McuLink {
     up: bool,
-    boot_id: Option<u32>,
+    /// Latest MCU uptime and when it was heard, to recognize resets.
+    uptime: Option<(u64, u64)>,
     seq: u16,
     last_rx: u64,
     last_time: u64,
@@ -108,27 +109,32 @@ impl McuLink {
         let Some(kind) = f.kind else { return Ok(ev) };
         if !self.up && kind != Type::Hello {
             // The MCU believes in a link we have no state for (service
-            // restart). A welcome without a boot id asks for a hello.
+            // restart). An empty welcome asks for a hello.
             self.send(Type::Welcome, 0, &[]);
             return Ok(ev);
         }
         match kind {
             Type::Hello => {
-                let boot = c.u32()?;
+                let uptime = c.u64()?;
                 c.u8()?;
                 c.end()?;
-                let restarted = self.boot_id.is_some_and(|b| b != boot);
+                // Without a reset the uptime advanced as much as our clock,
+                // give or take a second and 1 % for an imprecise oscillator.
+                let restarted = self.uptime.is_some_and(|(up, at)| {
+                    let passed = now.saturating_sub(at) / 1000;
+                    uptime < up || uptime - up + passed / 100 + 1_000_000 < passed
+                });
+                self.uptime = Some((uptime, now));
                 if self.up {
                     ev.push(McuEvent::Down);
                 }
                 self.up = true;
                 self.last_time = 0;
-                if self.boot_id != Some(boot) {
-                    self.boot_id = Some(boot);
+                if restarted {
                     self.next_sample.clear();
                 }
                 self.pending.clear();
-                self.send(Type::Welcome, 0, &boot.to_le_bytes());
+                self.send(Type::Welcome, 0, &uptime.to_le_bytes());
                 ev.push(McuEvent::Up { restarted });
             }
             Type::SensorInfo => {
@@ -153,6 +159,7 @@ impl McuLink {
             Type::Health => {
                 let h = McuHealth { uptime_us: c.u64()?, samples_dropped: c.u32()?, frames_rejected: c.u32()? };
                 c.end()?;
+                self.uptime = Some((h.uptime_us, now));
                 ev.push(McuEvent::Health(h));
             }
             Type::Fault => {

@@ -53,6 +53,8 @@ struct Peer {
     /// Local streams this node pushes to the peer.
     pushes: BTreeSet<StreamId>,
     recording: Option<RemoteRecordingStatus>,
+    /// Secondary clocks of the peer (its MCU): offset and uncertainty.
+    clocks: BTreeMap<ClockDomain, (i64, u64)>,
 }
 
 pub(crate) struct Inner {
@@ -77,6 +79,8 @@ pub(crate) struct Inner {
     next_request: AtomicU32,
     stop: Arc<AtomicBool>,
     clock: ClockDomain,
+    /// Secondary clocks of this device.
+    clocks: Mutex<BTreeMap<ClockDomain, (i64, u64)>>,
 }
 
 /// Statistics of one stream over the current session.
@@ -163,6 +167,7 @@ impl Node {
             next_request: AtomicU32::new(1),
             stop: Arc::new(AtomicBool::new(false)),
             clock: cfg.clock,
+            clocks: Mutex::default(),
         });
         let i = inner.clone();
         std::thread::Builder::new().name("sb-house".into()).spawn(move || i.housekeeping())?;
@@ -502,8 +507,10 @@ impl Node {
     pub fn publish_health(&self, h: HealthReport) {
         self.0.broadcast(&Control::Health(h));
     }
-    /// Relation of a secondary local clock (MCU) to this device's clock.
+    /// Relation of a secondary local clock (MCU) to this device's clock:
+    /// `domain_time + offset_ns = device_time`. Repeat it about every second.
     pub fn publish_clock_relation(&self, domain: ClockDomain, offset_ns: i64, uncertainty_ns: u64) {
+        lock(&self.0.clocks).insert(domain, (offset_ns, uncertainty_ns));
         self.0.broadcast(&Control::ClockRelation { domain, offset_ns, uncertainty_ns });
     }
 
@@ -1159,8 +1166,12 @@ impl Inner {
                 s.close(&format!("peer ended the session: {reason:?}"));
             }
             Control::DatagramProbe => return Err("datagram probe on the reliable channel".into()),
-            Control::ClockRelation { .. }
-            | Control::Ack { .. }
+            Control::ClockRelation { domain, offset_ns, uncertainty_ns } => {
+                if let Some(p) = lock(&self.peers).get_mut(&device) {
+                    p.clocks.insert(domain, (offset_ns, uncertainty_ns));
+                }
+            }
+            Control::Ack { .. }
             | Control::KeyframeRequest { .. }
             | Control::SensorRemoved { .. }
             | Control::CameraUpsert { .. }
@@ -1336,27 +1347,26 @@ impl Inner {
         }
     }
 
+    /// Every known clock relative to this device's: `domain = local + offset`.
     fn clock_records(&self) -> Vec<ClockRecord> {
         let now = now_ns();
-        let mut v = vec![ClockRecord {
-            device_id: self.device_id,
-            domain: self.clock,
-            offset_ns: 0,
-            uncertainty_ns: 0,
-            drift_ppm: None,
-            measured_at_ns: now,
-        }];
+        let mut v = vec![];
+        let mut add = |device_id, domain, (offset_ns, uncertainty_ns), drift_ppm, more: &BTreeMap<ClockDomain, (i64, u64)>| {
+            v.push(ClockRecord { device_id, domain, offset_ns, uncertainty_ns, drift_ppm, measured_at_ns: now });
+            v.extend(more.iter().map(|(domain, (o, u))| ClockRecord {
+                device_id,
+                domain: *domain,
+                offset_ns: i64::saturating_sub(offset_ns, *o),
+                uncertainty_ns: u64::saturating_add(uncertainty_ns, *u),
+                drift_ppm: None,
+                measured_at_ns: now,
+            }));
+        };
+        add(self.device_id, self.clock, (0, 0), None, &lock(&self.clocks));
         for (id, p) in lock(&self.peers).iter() {
             let est = p.session.as_ref().and_then(|s| lock(&s.clock).as_ref().and_then(|c| c.estimate(now)));
             if let Some(e) = est {
-                v.push(ClockRecord {
-                    device_id: *id,
-                    domain: e.remote_domain,
-                    offset_ns: e.offset_ns,
-                    uncertainty_ns: e.uncertainty_ns,
-                    drift_ppm: e.drift_ppm,
-                    measured_at_ns: now,
-                });
+                add(*id, e.remote_domain, (e.offset_ns, e.uncertainty_ns), e.drift_ppm, &p.clocks);
             }
         }
         v

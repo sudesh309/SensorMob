@@ -32,11 +32,11 @@ static uint8_t do_configure(void *c, uint8_t id, uint32_t mhz) {
     return SB_OK;
 }
 
-sim *sim_new(uint32_t boot_id) {
+sim *sim_new(void) {
     sim *s = calloc(1, sizeof *s);
     sb_platform os = { s, do_send, do_micros, do_configure };
     s->now_us = 1000;
-    sb_init(&s->b, &os, boot_id);
+    sb_init(&s->b, &os);
     sb_add_sensor(&s->b, &SENSORS[0]);
     sb_add_sensor(&s->b, &SENSORS[1]);
     return s;

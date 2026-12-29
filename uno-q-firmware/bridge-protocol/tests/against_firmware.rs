@@ -12,16 +12,18 @@ struct Rig {
     /// Drops MCU->MPU frame number n when it returns true.
     lose: fn(u32) -> bool,
     n: u32,
+    /// Linux time minus microcontroller time.
+    offset: u64,
 }
 
 const OFFSET_NS: u64 = 5_000_000_000;
 
 impl Rig {
     fn new() -> Self {
-        Self { mcu: SimMcu::new(1), link: McuLink::new(), events: vec![], lose: |_| false, n: 0 }
+        Self { mcu: SimMcu::new(), link: McuLink::new(), events: vec![], lose: |_| false, n: 0, offset: OFFSET_NS }
     }
     fn now(&self) -> u64 {
-        self.mcu.now_us() * 1000 + OFFSET_NS
+        self.mcu.now_us() * 1000 + self.offset
     }
     fn step(&mut self, us: u64) {
         self.mcu.advance(us);
@@ -135,11 +137,26 @@ fn mcu_reboot_restores_configuration() {
     r.run_ms(20);
     r.link.configure(1, Some(10.0), r.now());
     r.run_ms(5);
-    r.mcu = SimMcu::new(2);
-    r.mcu.advance(10_000_000); // keep the shared time base monotonic
-    r.run_ms(100);
-    assert!(r.events.contains(&McuEvent::Up { restarted: true }));
-    assert_eq!(r.mcu.rate_mhz(1), 10_000);
+    // Once right after boot, once long after: uptime alone would look newer.
+    for off_ms in [0, 60_000] {
+        r.events.clear();
+        r.mcu.publish_volts(0.0);
+        r.run_ms(20);
+        r.offset = r.now() + off_ms * 1_000_000;
+        r.mcu = SimMcu::new();
+        if off_ms > 0 {
+            r.offset -= 40_000_000_000;
+            (0..40).for_each(|_| r.mcu.advance(1_000_000));
+            while r.mcu.take().is_some() {}
+        }
+        r.run_ms(600);
+        assert!(r.events.contains(&McuEvent::Up { restarted: true }));
+        assert_eq!(r.mcu.rate_mhz(1), 10_000);
+        r.events.clear();
+        r.mcu.publish_volts(7.0);
+        r.run_ms(20);
+        assert_eq!(r.samples().0.len(), 1, "sequence numbers started over");
+    }
 }
 
 #[test]

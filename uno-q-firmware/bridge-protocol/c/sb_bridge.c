@@ -111,10 +111,9 @@ static sb_slot *find(sb_bridge *b, uint8_t id) {
     return NULL;
 }
 
-void sb_init(sb_bridge *b, const sb_platform *os, uint32_t boot_id) {
+void sb_init(sb_bridge *b, const sb_platform *os) {
     memset(b, 0, sizeof *b);
     b->os = *os;
-    b->boot_id = boot_id;
 }
 
 bool sb_add_sensor(sb_bridge *b, const sb_sensor *s) {
@@ -182,11 +181,12 @@ void sb_report_fault(sb_bridge *b, uint8_t id, uint8_t error) {
     if (b->linked) send_fault(b, s);
 }
 
-static void send_hello(sb_bridge *b) {
-    uint8_t p[5];
-    put(p, b->boot_id, 4);
-    p[4] = b->count;
-    send_frame(b, T_HELLO, 0, p, 5, NULL);
+/* The uptime lets the MPU recognize a reset. */
+static void send_hello(sb_bridge *b, uint64_t now) {
+    uint8_t p[9];
+    put(p, now, 8);
+    p[8] = b->count;
+    send_frame(b, T_HELLO, 0, p, 9, NULL);
 }
 
 static void send_info(sb_bridge *b, sb_slot *s) {
@@ -233,7 +233,7 @@ void sb_receive(sb_bridge *b, const char *text, size_t n) {
     switch (f[1]) {
     case T_WELCOME: /* new or restarted MPU service: introduce everything */
         unlink_all(b);
-        if (plen == 4 && get(p, 4) == b->boot_id) {
+        if (plen == 8 && get(p, 8) <= now) { /* echoes our hello */
             b->linked = true;
             b->last_health_us = 0;
         } else { /* the MPU does not know us: identify first */
@@ -279,7 +279,7 @@ void sb_poll(sb_bridge *b) {
     if (!b->linked) {
         if (!b->last_hello_us || now - b->last_hello_us >= HELLO_EVERY_US) {
             b->last_hello_us = now ? now : 1;
-            send_hello(b);
+            send_hello(b, now);
         }
         return;
     }

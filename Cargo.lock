@@ -1387,6 +1387,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sb-phone-sim"
+version = "0.1.0"
+dependencies = [
+ "sb-core",
+ "sb-protocol",
+ "sb-recorder",
+ "sb-transport",
+]
+
+[[package]]
 name = "sb-protocol"
 version = "0.1.0"
 dependencies = [
@@ -1473,8 +1483,14 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 name = "sensbridge-pi"
 version = "0.1.0"
 dependencies = [
+ "rustix",
+ "sb-core",
  "sb-edge-common",
+ "sb-phone-sim",
  "sb-protocol",
+ "sb-recorder",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -1488,9 +1504,10 @@ dependencies = [
  "sb-edge-common",
  "sb-mcu-bridge",
  "sb-mcu-sim",
+ "sb-phone-sim",
  "sb-protocol",
  "sb-sensor-bridge",
- "sb-transport",
+ "serde_json",
  "tempfile",
 ]
 

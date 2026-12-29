@@ -16,15 +16,16 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// Adds board-specific facts to each health report.
+pub type HealthProbe = Box<dyn Fn(&mut HealthReport) + Send>;
+
 /// What distinguishes one daemon from another.
 pub struct Profile {
     pub binary: &'static str,
     pub kind: DeviceKind,
     pub default_config: &'static str,
-    /// Start board-specific sources. Returns whether the MCU link is up, if
-    /// the board has one.
-    #[allow(clippy::type_complexity)]
-    pub extra: fn(&Config, &Arc<Node>, &Arc<SensorHub>, &Stop) -> Result<Option<Box<dyn Fn() -> bool + Send>>, String>,
+    /// Start board-specific sources.
+    pub extra: fn(&Config, &Arc<Node>, &Arc<SensorHub>, &Stop) -> Result<Option<HealthProbe>, String>,
 }
 
 const USAGE: &str = "\
@@ -117,7 +118,8 @@ impl log::Log for Logger {
             use std::io::Write;
             // sd-daemon(3) priority prefixes; a closed stderr is not an error.
             let p = [3, 4, 6, 7, 7][r.level() as usize - 1];
-            let _ = writeln!(std::io::stderr(), "<{p}>{}: {}", r.target(), r.args());
+            let line = format!("<{p}>{}: {}\n", r.target(), r.args());
+            let _ = std::io::stderr().write_all(line.as_bytes()); // one write per line
         }
     }
     fn flush(&self) {}
@@ -232,7 +234,7 @@ fn run(p: &Profile, c: Config) -> Result<(), String> {
     }
     c.gpio.iter().try_for_each(|g| gpio::spawn(&hub, g.clone(), &stop))?;
     c.uart.iter().try_for_each(|u| uart::spawn(&hub, u.clone(), &stop))?;
-    let mcu_up = (p.extra)(&c, &node, &hub, &stop)?;
+    let probe = (p.extra)(&c, &node, &hub, &stop)?;
     if c.sources.bridge {
         let s = BridgeServer::start(&c.runtime_dir.join("producers.sock"), 0o660, Arc::new(HubHost(hub.clone()))).map_err(|e| format!("sensor bridge: {e}"))?;
         hub.set_bridge(Some(s));
@@ -255,7 +257,9 @@ fn run(p: &Profile, c: Config) -> Result<(), String> {
         if last.is_none_or(|t| t.elapsed() >= Duration::from_secs(5)) {
             last = Some(Instant::now());
             let mut h = host::health(&c.recordings_dir, min_free);
-            h.mcu_link_up = mcu_up.as_ref().map(|f| f());
+            if let Some(f) = &probe {
+                f(&mut h);
+            }
             node.publish_health(h);
             notify("WATCHDOG=1");
         }

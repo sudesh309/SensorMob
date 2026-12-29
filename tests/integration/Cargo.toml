@@ -1,0 +1,16 @@
+[package]
+name = "sb-phone-sim"
+description = "Simulated phone for integration and hardware tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sb-protocol.workspace = true
+sb-core.workspace = true
+sb-recorder.workspace = true
+sb-transport.workspace = true

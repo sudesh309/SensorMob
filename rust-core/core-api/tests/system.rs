@@ -458,3 +458,23 @@ fn unreachable_provider_reports_and_keeps_trying() {
     relay.restore();
     wait("connected", || phone.connected(&pi));
 }
+
+#[test]
+fn microcontroller_clocks_can_be_aligned_from_a_recording() {
+    let (phone, uno) = pair();
+    phone.connect(&uno);
+    wait("clock", || phone.peer(&uno).clock.is_some());
+    // MCU time + 5 s = Linux time.
+    uno.node.publish_clock_relation(ClockDomain::McuUptime, 5_000_000_000, 700);
+    std::thread::sleep(Duration::from_millis(200));
+    for r in [&phone, &uno] {
+        let name = r.node.start_recording(Selection::mode(Mode::Full)).unwrap();
+        r.node.stop_recording().unwrap();
+        assert!(r.node.recorder().wait_finalized(WAIT));
+        let m = Manifest::load(&r.node.recorder().root().join(name)).unwrap();
+        let c = |d| m.clocks.iter().find(|c| c.device_id == uno.id() && c.domain == d).unwrap();
+        let (linux, mcu) = (c(ClockDomain::LinuxBoottime), c(ClockDomain::McuUptime));
+        assert_eq!(mcu.offset_ns, linux.offset_ns - 5_000_000_000);
+        assert_eq!(mcu.uncertainty_ns, linux.uncertainty_ns + 700);
+    }
+}

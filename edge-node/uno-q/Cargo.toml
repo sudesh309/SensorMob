@@ -21,5 +21,6 @@ log.workspace = true
 
 [dev-dependencies]
 sb-mcu-sim.workspace = true
-sb-transport.workspace = true
+sb-phone-sim.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
