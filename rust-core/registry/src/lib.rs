@@ -223,6 +223,7 @@ mod tests {
             name: "node".into(),
             kind: DeviceKind::Simulator,
             software_version: "0".into(),
+            instance_id: 1,
             capability_version: 1,
             supports_local_recording: false,
             sensors: vec![],

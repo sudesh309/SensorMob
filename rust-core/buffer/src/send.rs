@@ -194,6 +194,27 @@ impl<T> SendQueue<T> {
         }
     }
 
+    /// Like [`Self::pop`] but leaves video queued. Used while the fragments of
+    /// a paced video frame are still going out, so they never delay control.
+    pub fn pop_urgent(&self, timeout: Duration) -> Option<SendItem<T>> {
+        let deadline = Instant::now() + timeout;
+        let mut s = self.lock();
+        loop {
+            if let Some(item) = s.control.pop_front() {
+                return Some(SendItem { class: SendClass::Control, item });
+            }
+            if let Some((item, b)) = s.sensor.pop_front() {
+                s.sensor_bytes -= b;
+                return Some(SendItem { class: SendClass::Sensor, item });
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if s.closed || left.is_zero() {
+                return None;
+            }
+            s = self.ready.wait_timeout(s, left).unwrap_or_else(|e| e.into_inner()).0;
+        }
+    }
+
     fn take(s: &mut State<T>) -> Option<SendItem<T>> {
         if let Some(item) = s.control.pop_front() {
             return Some(SendItem { class: SendClass::Control, item });

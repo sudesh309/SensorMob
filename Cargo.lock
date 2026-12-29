@@ -570,6 +570,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
+name = "log"
+version = "0.4.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -825,6 +831,24 @@ name = "sb-clock"
 version = "0.1.0"
 dependencies = [
  "sb-protocol",
+]
+
+[[package]]
+name = "sb-core"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "log",
+ "rustix",
+ "sb-buffer",
+ "sb-clock",
+ "sb-crypto",
+ "sb-protocol",
+ "sb-recorder",
+ "sb-registry",
+ "sb-transport",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]

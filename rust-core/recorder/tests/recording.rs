@@ -60,6 +60,7 @@ fn sensor_info(device: DeviceId, kind: DeviceKind, origin: Origin, id: u32, cloc
         })),
         clock,
         simulated: true,
+        instance_id: 1,
     }
 }
 
@@ -81,6 +82,7 @@ fn rig() -> Rig {
         media: StreamMedia::Video(PARAMS),
         clock: ClockDomain::AndroidElapsedRealtime,
         simulated: true,
+        instance_id: 1,
     });
     Rig { dir, disk, rec }
 }
@@ -216,6 +218,19 @@ fn network_loss_is_reported_as_missing() {
     r.rec.offer_sample(key(PI, 1), &sample(3)); // duplicate after reconnect
     let m = r.finish();
     assert_eq!((m.streams[0].records, m.streams[0].missing, m.streams[0].dropped), (15, 5, 0));
+}
+
+#[test]
+fn producer_restart_is_not_mistaken_for_old_data() {
+    let r = rig();
+    r.start(Selection::mode(Mode::Full));
+    let mut info = sensor_info(PI, DeviceKind::RaspberryPi, Origin::Remote, 1, ClockDomain::LinuxBoottime);
+    (0..500).for_each(|s| assert_eq!(r.rec.offer_sample(info.key, &sample(s)), Offer::Accepted));
+    info.instance_id = 2;
+    r.rec.describe(info);
+    (0..20).for_each(|s| assert_eq!(r.rec.offer_sample(key(PI, 1), &sample(s)), Offer::Accepted));
+    let m = r.finish();
+    assert_eq!((m.streams[0].records, m.streams[0].missing), (520, 0));
 }
 
 #[test]

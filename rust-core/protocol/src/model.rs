@@ -273,6 +273,8 @@ pub struct DeviceInfo {
     pub name: String,
     pub kind: DeviceKind,
     pub software_version: String,
+    /// Random per process start. Sequence numbers restart when it changes.
+    pub instance_id: u64,
     /// Increases with every capability change.
     pub capability_version: u64,
     pub supports_local_recording: bool,

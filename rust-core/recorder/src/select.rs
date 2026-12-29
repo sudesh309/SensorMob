@@ -36,6 +36,8 @@ pub struct StreamInfo {
     pub media: StreamMedia,
     pub clock: ClockDomain,
     pub simulated: bool,
+    /// Producer process instance; sequence numbers restart when it changes.
+    pub instance_id: u64,
 }
 
 impl StreamInfo {

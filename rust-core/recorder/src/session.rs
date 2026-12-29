@@ -202,6 +202,9 @@ enum Sink {
 struct StreamWriter {
     record: StreamRecord,
     seen: SequenceTracker,
+    instance_id: u64,
+    /// Losses counted before the producer last restarted.
+    missing_before: u64,
     sink: Option<Sink>,
 }
 
@@ -336,6 +339,9 @@ impl SessionWriter {
             }
             l.external.get(&key).map_or(0, |p| p.len().saturating_sub(1)) as u8
         };
+        if s.instance_id != item.info.instance_id {
+            s.new_instance(item.info.instance_id);
+        }
         let r = s.write(item.payload, &self.dir, external_segment);
         if matches!(&s.sink, Some(Sink::Video(v)) if v.need_sync && v.last_seq.is_some()) {
             self.shared.lock().keyframes_wanted.insert(key);
@@ -481,6 +487,8 @@ impl StreamWriter {
                 error: None,
             },
             seen: SequenceTracker::default(),
+            instance_id: info.instance_id,
+            missing_before: 0,
             sink: None,
         }
     }
@@ -493,6 +501,17 @@ impl StreamWriter {
                 Some(Sink::Video(v)) => v.index.bytes,
                 None => 0,
             }
+    }
+
+    /// The producer restarted: its sequence numbers begin again.
+    fn new_instance(&mut self, id: u64) {
+        self.instance_id = id;
+        self.missing_before += self.seen.missing();
+        self.seen = SequenceTracker::default();
+        if let Some(Sink::Video(v)) = &mut self.sink {
+            v.need_sync = true;
+            v.last_seq = None;
+        }
     }
 
     fn account(&mut self, seq: u64, ts: u64) {
@@ -626,7 +645,7 @@ impl StreamWriter {
         if let Err(e) = r {
             self.record.error.get_or_insert(e.to_string());
         }
-        self.record.missing = self.seen.missing();
+        self.record.missing = self.missing_before + self.seen.missing();
         (self.record, extra)
     }
 

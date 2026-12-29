@@ -104,6 +104,11 @@ impl ServerHello {
 }
 
 /// Result of a completed handshake.
+///
+/// Not yet *confirmed*: the pairing initiator has no proof that the peer knew
+/// the code, and a session responder may be looking at a replayed message 1,
+/// until one record from the peer opens successfully. Callers must exchange
+/// one record in each direction before trusting or using the session.
 #[derive(Debug)]
 pub struct Established {
     pub version: u8,

@@ -8,6 +8,7 @@ members = [
     "rust-core/registry",
     "rust-core/transport",
     "rust-core/recorder",
+    "rust-core/core-api",
 ]
 
 [workspace.package]
