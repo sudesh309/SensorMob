@@ -29,8 +29,9 @@ for abi in ${ABIS:-arm64-v8a armeabi-v7a x86_64}; do
     cargo build --locked --release --target "$t" -p sb-uniffi
     install -D "target/$t/release/libsensbridge.so" "$gen/jniLibs/$abi/libsensbridge.so"
 done
-# The bindings describe the API, which does not depend on the target.
-cargo build --locked -p sb-uniffi --features bindgen
+# The bindings describe the API, which does not depend on the target. The app's
+# tests on the PC load this library and start the daemon.
+cargo build --locked -p sb-uniffi --features bindgen -p sensbridge-pi
 target/debug/uniffi-bindgen generate --library target/debug/libsensbridge.so --language kotlin --no-format --out-dir "$gen/kotlin"
 
 [ "${1:-}" = rust ] && exit

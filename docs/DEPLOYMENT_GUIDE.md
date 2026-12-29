@@ -8,7 +8,7 @@
 
 ## Phone
 
-Copy the APK to the phone and open it; Android asks whether this source may
+Copy the APK (see [BUILD_GUIDE.md](BUILD_GUIDE.md)) to the phone and open it; Android asks whether this source may
 install apps. Or, with USB debugging switched on:
 
 ```bash
