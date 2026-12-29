@@ -5,7 +5,7 @@ mod util;
 use sb_core::*;
 use sb_protocol::*;
 use sb_recorder::{verify_session, Manifest, Mode, RecorderState, Selection};
-use sb_transport::{connect_tcp, LinkProvider};
+use sb_transport::{connect_tcp, Link, LinkProvider};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -249,6 +249,29 @@ fn embedded_node_records_locally_on_request_and_through_an_outage() {
     // The phone's copy does, and says so.
     let s = &phone.peer(&pi).incoming[0];
     assert_eq!((s.received, s.missing, s.duplicates), (200, 100, 0));
+}
+
+#[test]
+fn choosing_another_way_to_connect_is_not_a_disconnection() {
+    struct Slow;
+    impl LinkProvider for Slow {
+        fn kind(&self) -> TransportKind {
+            TransportKind::BluetoothClassic
+        }
+        fn connect(&self) -> std::io::Result<Link> {
+            std::thread::sleep(Duration::from_millis(400));
+            Err(std::io::ErrorKind::TimedOut.into())
+        }
+    }
+    let (phone, pi) = pair();
+    let relay = Relay::new(pi.addr, TransportKind::Wifi);
+    relay.cut();
+    phone.node.connect(pi.id(), vec![relay]).unwrap();
+    wait("first way fails", || phone.peer(&pi).state == ConnectionState::Reconnecting);
+    phone.node.connect(pi.id(), vec![Arc::new(Slow)]).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(phone.peer(&pi).state, ConnectionState::Connecting);
+    assert!(!phone.saw(|e| matches!(e, Event::Connection { state: ConnectionState::Disconnected, .. })));
 }
 
 #[test]

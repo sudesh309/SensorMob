@@ -46,6 +46,15 @@ data class State(
     fun connected(id: String) = peer(id)?.state == LinkState.CONNECTED
 }
 
+sealed interface PairTarget {
+    val name: String
+    data class Wifi(val host: String, val port: Int, override val name: String) : PairTarget
+    data class Bluetooth(val address: String, val lowEnergy: Boolean, override val name: String) : PairTarget
+}
+
+/** What came of the last recording that ended. */
+data class RecordingResult(val session: String, val intact: Boolean?, val text: String)
+
 /**
  * The one owner of the Rust core, the phone's sensors and its camera. Lives as
  * long as the process; [BridgeService] keeps the process alive while needed.
@@ -60,12 +69,16 @@ class Bridge(private val context: Context) {
     /** Short texts for the user. */
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val log = MutableStateFlow<List<String>>(listOf())
+    val pairing = MutableStateFlow(false)
+    /** Ids of devices just paired. */
+    val newlyPaired = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val lastRecording = MutableStateFlow<RecordingResult?>(null)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutable = MutableStateFlow(State())
     val state: StateFlow<State> = mutable.asStateFlow()
 
-    private var core: SensBridge? = null
+    @Volatile private var core: SensBridge? = null
     private val sensors = PhoneSensors(context, FromSensors())
     private val streamer = CameraStreamer(context, FromCamera())
     val cameras: List<CameraChoice> by lazy { runCatching { streamer.cameras() }.getOrDefault(listOf()) }
@@ -73,10 +86,12 @@ class Bridge(private val context: Context) {
     private val searching = ConcurrentHashMap<String, Job>()
 
     init {
-        open()
+        // Reads files, the Keystore and the native library: not for the main thread.
+        scope.launch {
+            cameras
+            open()
+        }
     }
-
-    val isReady get() = core != null
 
     private fun open() {
         try {
@@ -92,6 +107,7 @@ class Bridge(private val context: Context) {
                 IdentityStore(context).loadOrCreate(),
                 FromCore(),
             )
+            sensors.maxReportLatencyUs = if (prefs.groupReadings) GROUPING_US else 0
             sensors.describe().forEach { s -> runCatching { c.putSensor(s) }.onFailure { note("sensor ${s.name}: ${it.message}") } }
             c.setTelemetryQos(if (prefs.lowLatency) Qos.LOW_LATENCY else Qos.RELIABLE)
             core = c
@@ -100,6 +116,8 @@ class Bridge(private val context: Context) {
             return
         }
         useWifi()
+        refresh()
+        reconnectWanted()
         scope.launch {
             attempt { core().recoverRecordings() }?.takeIf { it.isNotEmpty() }?.let { say("Repaired after an interruption: ${it.joinToString()}") }
         }
@@ -116,7 +134,7 @@ class Bridge(private val context: Context) {
         IdentityStore(context).reset()
         File(context.noBackupFilesDir, "state").deleteRecursively()
         startError.value = null
-        open()
+        scope.launch { open() }
     }
 
     private fun core() = core ?: throw IllegalStateException("The core is not running.")
@@ -170,13 +188,49 @@ class Bridge(private val context: Context) {
 
     // ---- devices ----
 
+    /** Continues and connects even if the screen that started it is gone. */
+    fun pair(t: PairTarget, code: String) {
+        if (!pairing.compareAndSet(expect = false, update = true)) return
+        scope.launch {
+            attempt {
+                val id = when (t) {
+                    is PairTarget.Wifi -> core().pairWifi(Endpoint(t.host, t.port.toUShort()), code)
+                    is PairTarget.Bluetooth -> core().pairBluetooth(bluetooth.opener(t.address, t.lowEnergy), code)
+                }
+                remember(id, t)
+                newlyPaired.tryEmit(id)
+                connect(id)
+            }
+            pairing.value = false
+            refresh()
+        }
+    }
+
+    /** Store another way to reach a paired device. Its identity is checked when connecting. */
+    fun remember(id: String, t: PairTarget) = prefs.setReach(id, prefs.reach(id).let {
+        when (t) {
+            is PairTarget.Wifi -> it.copy(host = t.host, port = t.port)
+            is PairTarget.Bluetooth -> it.copy(bluetooth = t.address, lowEnergy = t.lowEnergy)
+        }
+    })
+
+    /** An existing connection stays until the new way works. */
+    fun setUse(id: String, use: Reach.Use) {
+        prefs.setReach(id, prefs.reach(id).copy(use = use))
+        if (prefs.wanted(id)) connect(id)
+    }
+
     fun connect(id: String) = act {
         prefs.setWanted(id, true)
         connect(id, wifi(id), ble(id))
     }
 
-    private fun wifi(id: String) = prefs.reach(id).let { r -> listOfNotNull(r.host?.let { Endpoint(it, r.port.toUShort()) }) }
-    private fun ble(id: String) = prefs.reach(id).let { r -> listOfNotNull(r.bluetooth?.let { bluetooth.opener(it, r.lowEnergy) }) }
+    private fun wifi(id: String) = prefs.reach(id).let { r ->
+        listOfNotNull(r.host?.takeIf { r.use != Reach.Use.BLUETOOTH }?.let { Endpoint(it, r.port.toUShort()) })
+    }
+    private fun ble(id: String) = prefs.reach(id).let { r ->
+        listOfNotNull(r.bluetooth?.takeIf { r.use != Reach.Use.WIFI }?.let { bluetooth.opener(it, r.lowEnergy) })
+    }
 
     fun disconnect(id: String) = act {
         prefs.setWanted(id, false)
@@ -200,7 +254,7 @@ class Bridge(private val context: Context) {
     private fun searchAgain(id: String) {
         if (searching[id]?.isActive == true) return
         searching[id] = scope.launch {
-            while (prefs.wanted(id) && !state.value.connected(id)) {
+            while (prefs.wanted(id) && prefs.reach(id).use != Reach.Use.BLUETOOTH && !state.value.connected(id)) {
                 val old = prefs.reach(id)
                 val found = runCatching { discover(2000u, listOf()) }.getOrDefault(listOf()).find { it.id == id }
                 if (found != null && (found.host != old.host || found.port.toInt() != old.port)) {
@@ -220,6 +274,45 @@ class Bridge(private val context: Context) {
         if (sensor == PhoneSensors.LOCATION && rateHz != null) BridgeService.update(context, serviceNeeds() + BridgeService.Need.LOCATION)
         enableSensor(sensor, rateHz)
         if (rateHz == null) enabled.remove(sensor) else enabled[sensor] = rateHz
+    }
+
+    /** Applies to sensors that are switched on afterwards, and to running ones at once. */
+    fun setGrouping(on: Boolean) {
+        prefs.groupReadings = on
+        sensors.maxReportLatencyUs = if (on) GROUPING_US else 0
+        sensors.restart()
+    }
+
+    // ---- recording ----
+
+    fun startRecording(mode: RecordMode, devices: List<String>, streams: List<StreamRef>) = act {
+        startRecording(mode, devices, streams)
+        lastRecording.value = null
+    }
+
+    /** Finishes the file, reads it back and reports the result. */
+    fun stopRecording() = act { finished(stopRecording()) }
+    fun restartRecording() = act {
+        val old = recordingStatus().session
+        restartRecording()
+        old?.let(::finished)
+    }
+
+    private fun finished(session: String) {
+        val c = core()
+        refresh()
+        val r = if (!c.waitRecordingFinished(120_000u)) RecordingResult(session, null, "$session is still being finished.") else {
+            val v = c.verifyRecording(session)
+            val lost = c.recordings().find { it.name == session }?.streams?.sumOf { it.dropped } ?: 0u
+            val text = when {
+                !v.intact -> "$session is damaged: ${v.problems.firstOrNull() ?: "see its page"}"
+                lost > 0u -> "$session is saved and intact, but $lost readings could not be stored."
+                else -> "$session is saved and intact."
+            }
+            RecordingResult(session, v.intact, text)
+        }
+        lastRecording.value = r
+        say(r.text)
     }
 
     // ---- camera ----
@@ -255,13 +348,12 @@ class Bridge(private val context: Context) {
 
     /** Everything that may run in the background, off. For the notification's button. */
     fun stopAll() = act {
-        if (recordingStatus().state == RecordState.RECORDING) stopRecording()
+        if (recordingStatus().state == RecordState.RECORDING) finished(stopRecording())
         stopCameraNow()
         enabled.keys.toList().forEach { enableSensor(it, null) }
         enabled.clear()
         pairedDevices().forEach { prefs.setWanted(it.id, false); disconnect(it.id) }
         searching.values.forEach { it.cancel() }
-        waitRecordingFinished(30_000u)
     }
 
     /** An app never shuts down in an orderly way; only tests start it twice in one process. */
@@ -273,9 +365,9 @@ class Bridge(private val context: Context) {
 
     private fun serviceNeeds(): Set<BridgeService.Need> = buildSet {
         val s = mutable.value
-        if (s.peers.any { it.state != LinkState.DISCONNECTED && it.state != LinkState.FAILED } || enabled.isNotEmpty() ||
-            s.recording?.state in setOf(RecordState.RECORDING, RecordState.FINALIZING)
-        ) add(BridgeService.Need.CONNECTION)
+        if (s.recording?.state in setOf(RecordState.RECORDING, RecordState.FINALIZING)) add(BridgeService.Need.RECORDING)
+        if (s.peers.any { it.state != LinkState.DISCONNECTED && it.state != LinkState.FAILED }) add(BridgeService.Need.CONNECTION)
+        if (s.own?.sensors?.any { it.state == SensorState.ACTIVE } == true) add(BridgeService.Need.SENSORS)
         if (s.camera != null) add(BridgeService.Need.CAMERA)
         if (s.own?.sensors?.any { it.id == PhoneSensors.LOCATION && it.state == SensorState.ACTIVE } == true) add(BridgeService.Need.LOCATION)
     }
@@ -327,6 +419,10 @@ class Bridge(private val context: Context) {
             // Not on the sensor thread: the core may call back into it.
             scope.launch { runCatching { core?.setSensorState(sensor, state, error) } }
         }
+    }
+
+    private companion object {
+        const val GROUPING_US = 500_000
     }
 
     private inner class FromCamera : VideoSink {

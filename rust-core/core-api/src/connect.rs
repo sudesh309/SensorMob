@@ -166,6 +166,7 @@ impl Drop for Slot {
 
 pub(crate) struct Supervisor {
     stop: AtomicBool,
+    replaced: AtomicBool,
     lock: Mutex<()>,
     wake: Condvar,
 }
@@ -174,6 +175,11 @@ impl Supervisor {
     pub fn stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
         self.wake.notify_all();
+    }
+    /// Stop because another supervisor takes over and now reports the state.
+    pub fn replace(&self) {
+        self.replaced.store(true, Ordering::Relaxed);
+        self.stop();
     }
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::Relaxed)
@@ -186,7 +192,7 @@ impl Supervisor {
 
 /// Keep `peer` connected until told otherwise, preferring earlier providers.
 pub(crate) fn supervise(inner: Arc<Inner>, peer: DeviceId, providers: Vec<Arc<dyn LinkProvider>>) -> std::io::Result<Arc<Supervisor>> {
-    let sup = Arc::new(Supervisor { stop: AtomicBool::new(false), lock: Mutex::new(()), wake: Condvar::new() });
+    let sup = Arc::new(Supervisor { stop: AtomicBool::new(false), replaced: AtomicBool::new(false), lock: Mutex::new(()), wake: Condvar::new() });
     let s = sup.clone();
     std::thread::Builder::new().name("sb-connect".into()).spawn(move || supervisor_loop(&inner, peer, &providers, &s))?;
     Ok(sup)
@@ -230,7 +236,7 @@ fn supervisor_loop(inner: &Arc<Inner>, peer: DeviceId, providers: &[Arc<dyn Link
             sup.sleep(backoff.next_delay());
         }
     }
-    if sup.stopped() {
+    if sup.stopped() && !sup.replaced.load(Ordering::Relaxed) {
         inner.set_state(peer, ConnectionState::Disconnected, None);
     }
 }

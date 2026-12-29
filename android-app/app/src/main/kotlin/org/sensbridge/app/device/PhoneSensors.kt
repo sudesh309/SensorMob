@@ -65,12 +65,14 @@ interface SensorSink {
 
 /** Everything `SensorManager` offers, plus location. Runs a sensor only while asked to. */
 class PhoneSensors(private val context: Context, private val sink: SensorSink) {
+    /** How long sensors with their own memory may hold back readings. */
+    @Volatile var maxReportLatencyUs = 0
     private val manager = context.getSystemService(SensorManager::class.java)
     private val locations = context.getSystemService(LocationManager::class.java)
     private val thread = HandlerThread("sensors").apply { start() }
     private val handler = Handler(thread.looper)
     private val sensors = LinkedHashMap<UInt, Sensor>()
-    private val active = HashMap<UInt, SensorEventListener>()
+    private val active = HashMap<UInt, Pair<SensorEventListener, Double>>()
     private var locationListener: LocationListener? = null
 
     /** Lists sensors without starting any. */
@@ -138,19 +140,30 @@ class PhoneSensors(private val context: Context, private val sink: SensorSink) {
      */
     fun demand(id: UInt, rateHz: Double?): Double = synchronized(active) {
         if (id == LOCATION) return demandLocation(rateHz)
-        active.remove(id)?.let(manager::unregisterListener)
+        active.remove(id)?.let { manager.unregisterListener(it.first) }
         if (rateHz == null) return 0.0
         val s = sensors[id] ?: throw SensorControlException.Failed("unknown sensor")
         val listener = Listener(id, layoutOf(s.type)!!.channels.size)
         val period = (1e6 / rateHz).toLong().coerceIn(1, 3_600_000_000 / 2).toInt()
         val ok = try {
-            manager.registerListener(listener, s, period, handler)
+            manager.registerListener(listener, s, period, if (s.fifoMaxEventCount > 0) maxReportLatencyUs else 0, handler)
         } catch (e: SecurityException) {
             throw SensorControlException.Failed("not permitted: ${e.message}")
         }
         if (!ok) throw SensorControlException.Failed("Android refused to start the sensor")
-        active[id] = listener
+        active[id] = listener to rateHz
         if (s.reportingMode == Sensor.REPORTING_MODE_CONTINUOUS) rateHz else 0.0
+    }
+
+    /** Register running sensors again so that changed settings apply. */
+    fun restart() = synchronized(active) {
+        active.toMap().forEach { (id, v) ->
+            try {
+                demand(id, v.second)
+            } catch (e: SensorControlException) {
+                sink.state(id, SensorState.FAULTED, e.message)
+            }
+        }
     }
 
     private inner class Listener(private val id: UInt, private val channels: Int) : SensorEventListener {

@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,7 +32,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
@@ -38,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.sensbridge.app.Bridge
+import org.sensbridge.app.RecordingResult
 import org.sensbridge.app.device.exportStandardMp4
 import org.sensbridge.app.zipDirectory
 import org.sensbridge.core.*
@@ -62,37 +67,55 @@ private fun RecordMode.label() = when (this) {
     RecordMode.SELECTED -> "Selected"
 }
 
+/** State, duration, storage and result; shown on the home and the recording screen. */
+@Composable
+fun RecordingFacts(r: RecordingStatus?, last: RecordingResult?) {
+    Fact("Status", r?.state?.label() ?: "Starting")
+    if (r == null) return
+    if (r.state != RecordState.OFF) {
+        r.session?.let { Fact("Name", it) }
+        Fact("Duration", duration(r.elapsedMs))
+        Fact("Size", bytes(r.bytes))
+        Fact("Streams", "${r.streams.size}")
+    }
+    Fact("Free storage", r.freeBytes?.let(::bytes))
+    if (r.dropped > 0u) Problem("${r.dropped} readings could not be stored")
+    if (r.videoSuspended) Problem("Storage is low: video is no longer stored")
+    r.error?.let { Problem(it) }
+    if (r.state == RecordState.OFF) last?.let { if (it.intact == true) Hint(it.text) else Problem(it.text) }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RecordScreen(b: Bridge, go: (String) -> Unit) {
     val s by b.state.collectAsStateWithLifecycle()
     var mode by rememberSaveable { mutableStateOf(RecordMode.FULL) }
     val picked = remember { mutableStateListOf<StreamRef>() }
+    val devices = remember { mutableStateListOf<String>() }
+    val last by b.lastRecording.collectAsStateWithLifecycle()
+    var nothingRuns by remember { mutableStateOf(false) }
     val r = s.recording ?: return Hint("Not ready.")
     val on = r.state == RecordState.RECORDING
     val own = s.own
     val choices = own?.sensors.orEmpty().filter { it.usable }.map { StreamRef(own!!.id, streamOfSensor(it.id)) to "Phone: ${it.title()}" } +
         own?.cameras.orEmpty().map { StreamRef(own!!.id, streamOfCamera(it.id)) to "Phone: ${it.name}" } +
         s.details.values.flatMap { d -> d.sensors.filter { it.usable }.map { StreamRef(d.id, streamOfSensor(it.id)) to "${d.name}: ${it.title()}" } }
+    val active = own?.sensors.orEmpty().count { it.state == SensorState.ACTIVE } + (if (s.camera != null) 1 else 0) + s.peers.sumOf { it.incoming.size }
+    fun start() = b.startRecording(mode, devices.toList(), if (mode == RecordMode.SELECTED) picked.toList() else listOf())
+    if (nothingRuns) Confirm(
+        "Nothing is running", "No sensor or camera is on, so the recording stays empty until you switch one on.", "Record anyway", { nothingRuns = false },
+    ) { start() }
     Page {
         item {
-            Section(r.state.label()) {
-                if (r.state == RecordState.OFF) Hint("Nothing is stored. Starting does not switch on any sensor or connection; it stores what is running.")
-                r.session?.let { Fact("Name", it) }
-                if (r.state != RecordState.OFF) {
-                    Fact("Duration", duration(r.elapsedMs))
-                    Fact("Size", bytes(r.bytes))
-                }
-                Fact("Free storage", r.freeBytes?.let(::bytes))
-                if (r.dropped > 0u) Problem("${r.dropped} readings could not be stored")
-                if (r.videoSuspended) Problem("Storage is low: video is no longer stored")
-                r.error?.let { Problem(it) }
+            Section("Recording") {
+                if (r.state == RecordState.OFF) Hint("Nothing is stored now. Starting does not switch on any sensor or connection; it stores what is running.")
+                RecordingFacts(r, last)
                 if (on) {
-                    Button({ b.act("Recording is being finished.") { stopRecording() } }) { Text("Stop") }
-                    OutlinedButton({ b.act { restartRecording() } }) { Text("Finish and start a new one") }
+                    Button({ b.stopRecording() }) { Text("Stop recording") }
+                    OutlinedButton({ b.restartRecording() }) { Text("Finish and start a new one") }
                 } else Button(
-                    { b.act { startRecording(mode, listOf(), if (mode == RecordMode.SELECTED) picked.toList() else listOf()) } },
-                    enabled = r.state != RecordState.FINALIZING && (mode != RecordMode.SELECTED || picked.isNotEmpty()),
+                    { if (active == 0) nothingRuns = true else start() },
+                    enabled = r.state != RecordState.FINALIZING && (mode != RecordMode.SELECTED || picked.isNotEmpty() || devices.isNotEmpty()),
                 ) { Text("Start recording") }
                 TextButton({ go("history") }) { Text("Earlier recordings") }
             }
@@ -102,8 +125,14 @@ fun RecordScreen(b: Bridge, go: (String) -> Unit) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RecordMode.entries.forEach { m -> FilterChip(mode == m, { mode = m }, { Text(m.label()) }) }
                 }
-                if (mode == RecordMode.SELECTED) choices.forEach { (key, label) ->
-                    ListItem(leadingContent = { Checkbox(key in picked, { if (it) picked += key else picked -= key }) }) { Text(label) }
+                if (mode == RecordMode.SELECTED) choices.forEach { (key, label) -> Pick(label, key in picked) { if (it) picked += key else picked -= key } }
+            }
+        }
+        if (!on && own != null && s.paired.isNotEmpty()) item {
+            Section("From which devices") {
+                Hint(if (mode == RecordMode.SELECTED) "Everything from the devices chosen here is stored, in addition to the streams above." else "Without a choice, all devices are stored.")
+                (listOf(own.id to "This phone") + s.paired.map { it.id to it.name }).forEach { (id, name) ->
+                    Pick(name, id in devices) { if (it) devices += id else devices -= id }
                 }
             }
         }
@@ -118,6 +147,13 @@ fun RecordScreen(b: Bridge, go: (String) -> Unit) {
         }
     }
 }
+
+@Composable
+private fun Pick(label: String, on: Boolean, change: (Boolean) -> Unit) = ListItem(
+    modifier = Modifier.toggleable(on, role = Role.Checkbox, onValueChange = change),
+    leadingContent = { Checkbox(on, null) },
+    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+) { Text(label) }
 
 @Composable
 fun HistoryScreen(b: Bridge, go: (String) -> Unit) {

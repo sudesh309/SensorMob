@@ -10,7 +10,11 @@ data class Reach(
     val port: Int = DEFAULT_PORT,
     val bluetooth: String? = null,
     val lowEnergy: Boolean = false,
+    val use: Use = Use.AUTOMATIC,
 ) {
+    /** Which of the known ways may be used. */
+    enum class Use { AUTOMATIC, WIFI, BLUETOOTH }
+
     companion object { const val DEFAULT_PORT = 47801 }
 }
 
@@ -30,6 +34,10 @@ class Prefs(context: Context) {
     var lowLatency: Boolean
         get() = p.getBoolean("lowLatency", false)
         set(v) = p.edit { putBoolean("lowLatency", v) }
+    /** Lets sensors collect readings for a moment, so that the processor can sleep. */
+    var groupReadings: Boolean
+        get() = p.getBoolean("groupReadings", false)
+        set(v) = p.edit { putBoolean("groupReadings", v) }
     var videoHeight: Int
         get() = p.getInt("videoHeight", 720)
         set(v) = p.edit { putInt("videoHeight", v) }
@@ -45,6 +53,7 @@ class Prefs(context: Context) {
         p.getInt("$device.port", Reach.DEFAULT_PORT),
         p.getString("$device.bt", null),
         p.getBoolean("$device.ble", false),
+        Reach.Use.entries.find { it.name == p.getString("$device.use", null) } ?: Reach.Use.AUTOMATIC,
     )
 
     fun setReach(device: String, r: Reach) = p.edit {
@@ -52,6 +61,7 @@ class Prefs(context: Context) {
         putInt("$device.port", r.port)
         putString("$device.bt", r.bluetooth)
         putBoolean("$device.ble", r.lowEnergy)
+        putString("$device.use", r.use.name)
     }
 
     /** Whether the user wants this device connected when the app starts. */

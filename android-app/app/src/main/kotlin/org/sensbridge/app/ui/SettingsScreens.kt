@@ -30,6 +30,7 @@ fun SettingsScreen(b: Bridge, go: (String) -> Unit) {
     var name by rememberSaveable { mutableStateOf(p.phoneName) }
     var free by rememberSaveable { mutableStateOf("${p.keepFreeMb}") }
     var low by remember { mutableStateOf(p.lowLatency) }
+    var group by remember { mutableStateOf(p.groupReadings) }
     var drop by remember { mutableStateOf(p.dropVideoFirst) }
     Page {
         item {
@@ -40,6 +41,14 @@ fun SettingsScreen(b: Bridge, go: (String) -> Unit) {
                     low = it
                     p.lowLatency = it
                     b.act { setTelemetryQos(if (it) Qos.LOW_LATENCY else Qos.RELIABLE) }
+                }
+            }
+        }
+        item {
+            Section("Phone sensors") {
+                Toggle("Group readings to save battery", "Shown and sent up to half a second later. Only sensors with their own memory can do this.", group) {
+                    group = it
+                    b.setGrouping(it)
                 }
             }
         }

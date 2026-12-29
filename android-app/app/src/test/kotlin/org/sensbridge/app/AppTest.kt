@@ -10,6 +10,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -37,6 +38,7 @@ import org.sensbridge.app.device.sensorId
 import org.sensbridge.core.LinkState
 import org.sensbridge.core.RecordMode
 import org.sensbridge.core.RecordState
+import org.sensbridge.core.SensorState
 import java.io.File
 import java.net.ServerSocket
 import java.nio.file.Files
@@ -81,9 +83,9 @@ class AppTest {
 
     private fun tap(text: String) {
         val button = hasText(text) and hasClickAction()
-        // Not on the screen yet: it is further down, or a tab outside the list.
-        if (ui.onAllNodes(button).fetchSemanticsNodes().isEmpty()) ui.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(button)
-        ui.onAllNodes(button).onFirst().performClick()
+        fun visible() = ui.onAllNodes(button).run { fetchSemanticsNodes().indices.firstOrNull { get(it).isDisplayed() } }
+        if (visible() == null) ui.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(button)
+        ui.onAllNodes(button)[visible() ?: fail("not visible: $text").let { 0 }].performClick()
         ui.waitForIdle()
     }
 
@@ -121,9 +123,11 @@ class AppTest {
             tap("Back"); tap("Back")
             tap("Camera"); ui.onNodeWithText("This phone has no camera", substring = true).assertExists()
             tap("Devices"); tap("Find and pair a device"); ui.onNodeWithText("By address").assertExists(); shot("find")
-            tap("Record"); ui.onNodeWithText("Start recording").assertIsDisplayed(); shot("record")
+            tap("Record"); shot("record")
+            tap("Start recording"); ui.onNodeWithText("Nothing is running").assertIsDisplayed(); tap("Cancel")
+            assertEquals(RecordState.OFF, bridge.state.value.recording!!.state)
             tap("Earlier recordings"); waitFor("list") { ui.onAllNodesWithText("There are no recordings.").fetchSemanticsNodes().isNotEmpty() }
-            tap("Settings"); tap("Security and pairing"); ui.onNodeWithText("How connections are protected").assertIsDisplayed(); shot("security")
+            tap("Settings"); tap("Security and pairing"); shot("security"); ui.onNodeWithText("How connections are protected").assertIsDisplayed()
             tap("Back"); tap("Diagnostics"); ui.onNodeWithText("Events").assertExists(); shot("diagnostics")
         }
     }
@@ -136,15 +140,20 @@ class AppTest {
             bridge.enableSensor(id, 50.0)
             waitFor("sensor on") { bridge.enabledRate(id) == 50.0 }
             feed(20)
+            tap("Record")
             assertTrue("nothing may be stored while off", bridge.recordingsDir.listFiles().isNullOrEmpty())
-            tap("Record"); tap("Start recording")
+            waitFor("sensor shown as active") { bridge.state.value.own!!.sensors.any { it.state == SensorState.ACTIVE } }
+            tap("Start recording")
             waitFor("recording") { bridge.state.value.recording?.state == RecordState.RECORDING }
             feed(100)
             waitFor("stored") { bridge.state.value.recording!!.streams.sumOf { it.records } == 100uL }
             shot("recording")
-            tap("Stop")
-            waitFor("finished") { bridge.state.value.recording?.state == RecordState.OFF }
+            tap("Stop recording")
+            waitFor("result") { bridge.lastRecording.value != null }
+            assertEquals(true, bridge.lastRecording.value!!.intact)
+            assertEquals("recording must not switch off the sensor", 50.0, bridge.enabledRate(id)!!, 0.0)
             feed(20)
+            shot("recorded")
             tap("Earlier recordings")
             waitFor("listed") { ui.onAllNodesWithText("Open").fetchSemanticsNodes().isNotEmpty() }
             tap("Open")
@@ -167,6 +176,10 @@ class AppTest {
             tap("Pair")
             ui.onNodeWithText("Code").performTextInput(code)
             shot("pair")
+            it.recreate() // the phone is turned; the chosen device stays, the typed code does not
+            ui.waitForIdle()
+            ui.onNodeWithText("Pair with 127.0.0.1").assertIsDisplayed()
+            ui.onNodeWithText("Code").performTextInput(code)
             tap("Pair")
             waitFor("connected") { bridge.state.value.peers.any { it.state == LinkState.CONNECTED } && bridge.state.value.details.values.any { it.sensors.isNotEmpty() } }
             val board = bridge.state.value.paired.single().id
@@ -174,18 +187,61 @@ class AppTest {
             val own = sensorId(Sensor.TYPE_ACCELEROMETER, 0)
             bridge.act { subscribeSensor(board, remote.id, 20.0); sendSensor(board, own, 50.0, true) }
             waitFor("both ways") { bridge.state.value.peer(board)!!.let { it.incoming.isNotEmpty() && it.outgoing.isNotEmpty() } }
-            bridge.act { startRecording(RecordMode.BIDIRECTIONAL, listOf(), listOf()) }
+            bridge.startRecording(RecordMode.BIDIRECTIONAL, listOf(), listOf())
             waitFor("samples") { feed(1); bridge.live.series(board, remote.id).snapshot().values.size > 20 }
+            waitFor("statistics") { bridge.state.value.peer(board)!!.latencyNs != null }
+            tap("Home"); ui.onNodeWithText("Good, Wi-Fi").assertExists(); shot("dashboard")
             tap("Live"); shot("live")
             tap("Devices"); shot("devices"); tap("Details"); shot("device")
-            bridge.act { stopRecording() }
-            waitFor("finished") { bridge.state.value.recording?.state == RecordState.OFF }
+            assertEquals(Reach.Use.AUTOMATIC, bridge.prefs.reach(board).use)
+            tap("Wi-Fi only")
+            assertEquals(Reach.Use.WIFI, bridge.prefs.reach(board).use)
+            waitFor("still connected") { bridge.state.value.connected(board) }
+            bridge.stopRecording()
+            waitFor("finished") { bridge.lastRecording.value != null }
             var devices = 0
             bridge.act { devices = recordings().single().streams.map { it.key.device }.distinct().size }
             waitFor("both devices recorded") { devices == 2 }
             bridge.disconnect(board)
             waitFor("disconnected") { bridge.state.value.peer(board)?.state == LinkState.DISCONNECTED }
         }
+    }
+
+    @Test fun onlyTheChosenDeviceIsRecorded() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("state") { bridge.state.value.own != null }
+            val id = sensorId(Sensor.TYPE_ACCELEROMETER, 0)
+            bridge.enableSensor(id, 50.0)
+            waitFor("sensor on") { bridge.enabledRate(id) != null }
+            for ((device, expected) in listOf("00".repeat(16) to 0L, bridge.state.value.own!!.id to 10L)) {
+                bridge.startRecording(RecordMode.FULL, listOf(device), listOf())
+                waitFor("recording") { bridge.state.value.recording?.state == RecordState.RECORDING }
+                feed(10)
+                bridge.stopRecording()
+                waitFor("result") { bridge.lastRecording.value != null }
+                var records = -1L
+                val name = bridge.lastRecording.value!!.session
+                bridge.act { records = recordings().single { it.name == name }.streams.sumOf { it.records }.toLong() }
+                waitFor("list") { records >= 0 }
+                assertEquals(expected, records)
+            }
+        }
+    }
+
+    /** Android ends the whole app if a service is stopped before it went to the foreground. */
+    @Test fun theServiceIsNeverStoppedBeforeItRuns() {
+        val app = ApplicationProvider.getApplicationContext<TestApp>()
+        waitFor("start") { bridge.state.value.own != null }
+        val shadow = shadowOf(app)
+        BridgeService.update(app, setOf(BridgeService.Need.CONNECTION))
+        BridgeService.update(app, setOf())
+        val start = shadow.nextStartedService
+        assertNotNull(start)
+        assertNull("stopped too early", shadow.nextStoppedService)
+        val service = org.robolectric.Robolectric.buildService(BridgeService::class.java, start).create().startCommand(0, 1)
+        assertNotNull(shadowOf(service.get()).lastForegroundNotification)
+        assertTrue(shadowOf(service.get()).isStoppedBySelf)
+        service.destroy()
     }
 
     private var t = SystemClock.elapsedRealtimeNanos()

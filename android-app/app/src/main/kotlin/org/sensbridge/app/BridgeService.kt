@@ -22,7 +22,9 @@ import androidx.core.app.ServiceCompat
  * the background, and says so in a notification. Holds no state of its own.
  */
 class BridgeService : Service() {
-    enum class Need { CONNECTION, CAMERA, LOCATION }
+    enum class Need(val label: String) {
+        RECORDING("recording"), CONNECTION("connections"), SENSORS("sensors"), CAMERA("camera"), LOCATION("location")
+    }
 
     private var wake: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
@@ -35,12 +37,20 @@ class BridgeService : Service() {
             return START_NOT_STICKY
         }
         val needs = intent?.getStringArrayExtra(NEEDS).orEmpty().map(Need::valueOf).toSet()
+        val shown = notification(needs)
         try {
-            ServiceCompat.startForeground(this, 1, notification(needs), types(needs))
-        } catch (e: Exception) { // Android refuses, e.g. a camera start from the background
-            Log.w(TAG, "foreground service refused: ${e.message}")
-            stopSelf()
-            return START_NOT_STICKY
+            ServiceCompat.startForeground(this, 1, shown, types(needs))
+        } catch (e: SecurityException) { // e.g. the camera while in the background
+            Log.w(TAG, "foreground service type refused: ${e.message}")
+            // Without any startForeground() Android would end the whole app.
+            ServiceCompat.startForeground(this, 1, shown, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        }
+        synchronized(Companion) {
+            foreground = true
+            if (current.isEmpty()) { // no longer needed before it had even started
+                stopSelf()
+                return START_NOT_STICKY
+            }
         }
         if (wake == null) {
             // Held exactly as long as the service, which the user can stop.
@@ -56,7 +66,7 @@ class BridgeService : Service() {
     override fun onDestroy() {
         wake?.takeIf { it.isHeld }?.release()
         wifi?.takeIf { it.isHeld }?.release()
-        current = setOf()
+        synchronized(Companion) { foreground = false }
     }
 
     private fun types(needs: Set<Need>): Int {
@@ -72,11 +82,7 @@ class BridgeService : Service() {
             .createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.channel_active), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, BridgeService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
-        val text = listOfNotNull(
-            "Sensors or connections".takeIf { Need.CONNECTION in needs },
-            "camera".takeIf { Need.CAMERA in needs },
-            "location".takeIf { Need.LOCATION in needs },
-        ).joinToString(", ").replaceFirstChar(Char::uppercase)
+        val text = needs.sorted().joinToString(", ") { it.label }.replaceFirstChar(Char::uppercase)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.app_name))
@@ -92,15 +98,16 @@ class BridgeService : Service() {
         private const val CHANNEL = "active"
         private const val STOP = "org.sensbridge.STOP"
         private const val NEEDS = "needs"
-        @Volatile private var current: Set<Need> = setOf()
+        private var current: Set<Need> = setOf()
+        /** Stopping the service before it called startForeground() would end the whole app. */
+        private var foreground = false
 
         /** Start, adjust or stop the service. Cheap when nothing changed. */
-        @Synchronized
-        fun update(c: Context, needs: Set<Need>) {
+        fun update(c: Context, needs: Set<Need>): Unit = synchronized(this) {
             if (needs == current) return
             val i = Intent(c, BridgeService::class.java)
             if (needs.isEmpty()) {
-                c.stopService(i)
+                if (foreground) c.stopService(i)
                 current = needs
                 return
             }

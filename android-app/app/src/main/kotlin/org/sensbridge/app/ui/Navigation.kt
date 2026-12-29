@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -75,7 +76,7 @@ fun SensBridgeApp(bridge: Bridge) = MaterialTheme(
                     NavigationBarItem(
                         selected = route == t.route,
                         onClick = { nav.navigate(t.route) { popUpTo("home") { saveState = true }; launchSingleTop = true; restoreState = true } },
-                        icon = { Text(t.symbol, style = MaterialTheme.typography.titleLarge) },
+                        icon = { Text(t.symbol, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleLarge) },
                         label = { Text(t.label) },
                     )
                 }

@@ -296,7 +296,7 @@ impl Node {
         // Outgoing sessions need a local datagram socket as well.
         self.0.start_udp(SocketAddr::from(([0, 0, 0, 0], 0)))?;
         let old = lock(&self.0.peers).entry(device).or_default().supervisor.take();
-        old.iter().for_each(|s| s.stop());
+        old.iter().for_each(|s| s.replace());
         let sup = connect::supervise(self.0.clone(), device, providers)?;
         lock(&self.0.peers).entry(device).or_default().supervisor = Some(sup);
         Ok(())

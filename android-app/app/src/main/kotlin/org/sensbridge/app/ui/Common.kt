@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.Card
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -34,6 +35,7 @@ import kotlinx.coroutines.delay
 import org.sensbridge.app.Series
 import org.sensbridge.core.DeviceType
 import org.sensbridge.core.LinkState
+import org.sensbridge.core.PeerInfo
 import org.sensbridge.core.SensorInfo
 import org.sensbridge.core.SensorState
 import org.sensbridge.core.SensorType
@@ -74,6 +76,7 @@ fun Problem(text: String) = Text(text, color = MaterialTheme.colorScheme.error)
 @Composable
 fun Toggle(title: String, detail: String?, on: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) = ListItem(
     supportingContent = detail?.let { { Text(it) } },
+    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     trailingContent = { Switch(on, change, Modifier.semantics { contentDescription = title }, enabled = enabled) },
 ) { Text(title) }
 
@@ -146,7 +149,8 @@ fun bytes(b: ULong): String = when {
     else -> String.format(Locale.getDefault(), "%.1f kB", b.toDouble() / 1e3)
 }
 
-fun rate(bps: ULong) = "${number(bps.toDouble() / 1000)} kbit/s"
+fun rate(bps: ULong): String =
+    if (bps >= 1_000_000u) String.format(Locale.getDefault(), "%.1f Mbit/s", bps.toDouble() / 1e6) else String.format(Locale.getDefault(), "%.1f kbit/s", bps.toDouble() / 1e3)
 fun millis(ns: ULong) = "${number(ns.toDouble() / 1e6)} ms"
 fun duration(ms: ULong): String = (ms / 1000u).toLong().let { "%d:%02d:%02d".format(it / 3600, it / 60 % 60, it % 60) }
 
@@ -168,6 +172,16 @@ fun Transport.label() = when (this) {
     Transport.BLUETOOTH_CLASSIC -> "Bluetooth"
     Transport.BLUETOOTH_LE -> "Bluetooth LE"
 }
+
+/** Limits chosen for sensor streams: beyond them delays or gaps become noticeable. */
+fun PeerInfo.quality(): String = when {
+    state != LinkState.CONNECTED -> state.label()
+    lossPermille > 50u || (rttNs ?: 0u) > 500_000_000u || queuePermille > 800u -> "Poor"
+    lossPermille > 10u || (rttNs ?: 0u) > 150_000_000u || queuePermille > 400u -> "Fair"
+    else -> "Good"
+}
+
+fun percent(permille: UInt) = String.format(Locale.getDefault(), "%.1f %%", permille.toInt() / 10.0)
 
 fun LinkState.label() = when (this) {
     LinkState.DISCONNECTED -> "Not connected"
