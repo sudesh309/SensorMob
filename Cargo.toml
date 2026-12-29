@@ -1,0 +1,76 @@
+[workspace]
+resolver = "2"
+members = [
+    "rust-core/protocol",
+    "rust-core/crypto",
+    "rust-core/buffer",
+    "rust-core/clock-sync",
+    "rust-core/registry",
+    "rust-core/transport",
+    "rust-core/recorder",
+    "rust-core/core-api",
+    "rust-core/uniffi-bindings",
+    "edge-node/sensor-bridge",
+    "edge-node/common",
+    "edge-node/raspberry-pi",
+    "edge-node/uno-q",
+    "tests/integration",
+    "tests/performance",
+    "uno-q-firmware/bridge-protocol",
+    "uno-q-firmware/bridge-protocol/host-sim",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.97"
+publish = false
+
+[workspace.dependencies]
+sb-protocol = { path = "rust-core/protocol" }
+sb-crypto = { path = "rust-core/crypto" }
+sb-buffer = { path = "rust-core/buffer" }
+sb-clock = { path = "rust-core/clock-sync" }
+sb-registry = { path = "rust-core/registry" }
+sb-transport = { path = "rust-core/transport" }
+sb-recorder = { path = "rust-core/recorder" }
+sb-core = { path = "rust-core/core-api" }
+sb-edge-common = { path = "edge-node/common" }
+sb-sensor-bridge = { path = "edge-node/sensor-bridge" }
+sb-mcu-bridge = { path = "uno-q-firmware/bridge-protocol" }
+sb-phone-sim = { path = "tests/integration" }
+sb-mcu-sim = { path = "uno-q-firmware/bridge-protocol/host-sim" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+postcard = { version = "1", default-features = false, features = ["alloc"] }
+thiserror = "2"
+crc32fast = "1"
+sha2 = "0.11"
+hkdf = "0.13"
+snow = { version = "0.10", features = ["risky-raw-split"] }
+x25519-dalek = { version = "3", features = ["static_secrets", "zeroize"] }
+chacha20poly1305 = "0.11"
+zeroize = { version = "1", features = ["derive"] }
+getrandom = "0.4"
+rustix = { version = "1", features = ["fs", "time", "net", "system", "process"] }
+log = "0.4"
+base64 = "0.22"
+toml = "0.9"
+signal-hook = "0.3"
+gpiocdev = "0.8"
+i2cdev = "0.6"
+spidev = "0.7"
+serialport = { version = "4", default-features = false }
+zbus = "5"
+rmpv = "1"
+tempfile = "3"
+proptest = "1"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[profile.release]
+lto = "thin"
+strip = "debuginfo"

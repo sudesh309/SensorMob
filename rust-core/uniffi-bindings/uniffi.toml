@@ -1,0 +1,4 @@
+[bindings.kotlin]
+package_name = "org.sensbridge.core"
+cdylib_name = "sensbridge"
+android = true

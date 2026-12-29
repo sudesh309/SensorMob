@@ -1,0 +1,26 @@
+[package]
+name = "sb-core"
+description = "SensBridge node: sessions, streams, recording coordination"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sb-protocol.workspace = true
+sb-crypto.workspace = true
+sb-buffer.workspace = true
+sb-clock.workspace = true
+sb-registry.workspace = true
+sb-transport.workspace = true
+sb-recorder.workspace = true
+getrandom.workspace = true
+log.workspace = true
+rustix.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

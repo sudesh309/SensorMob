@@ -1,0 +1,26 @@
+[package]
+name = "sensbridge-unoq"
+description = "SensBridge daemon for the Linux side of the Arduino UNO Q"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sb-edge-common.workspace = true
+sb-protocol.workspace = true
+sb-core.workspace = true
+sb-sensor-bridge.workspace = true
+sb-mcu-bridge.workspace = true
+sb-clock.workspace = true
+rmpv.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+sb-mcu-sim.workspace = true
+sb-phone-sim.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true

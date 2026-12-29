@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cargo build:*)",
+      "Bash(cargo check:*)",
+      "Bash(cargo clippy:*)",
+      "Bash(cargo test:*)",
+      "Bash(scripts/build-edge.sh:*)",
+      "Bash(scripts/build-mcu.sh check)",
+      "Bash(scripts/build-mcu.sh build)",
+      "Bash(scripts/build-android.sh:*)"
+    ],
+    "deny": [
+      "Read(**/identity.bin)",
+      "Read(**/*.key)",
+      "Read(**/*.jks)"
+    ]
+  }
+}

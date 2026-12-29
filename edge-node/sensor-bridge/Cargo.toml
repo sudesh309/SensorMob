@@ -1,0 +1,19 @@
+[package]
+name = "sb-sensor-bridge"
+description = "JSON Lines bridge for external sensor producers and data consumers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sb-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

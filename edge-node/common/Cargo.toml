@@ -1,0 +1,32 @@
+[package]
+name = "sb-edge-common"
+description = "Runtime shared by the embedded Linux daemons"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sb-protocol.workspace = true
+sb-core.workspace = true
+sb-recorder.workspace = true
+sb-transport.workspace = true
+sb-sensor-bridge.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+log.workspace = true
+signal-hook.workspace = true
+rustix.workspace = true
+gpiocdev.workspace = true
+i2cdev.workspace = true
+spidev.workspace = true
+serialport.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+rustix = { workspace = true, features = ["pty"] }

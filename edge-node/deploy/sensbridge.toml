@@ -1,0 +1,68 @@
+# SensBridge configuration. Every line is optional; the values shown are the
+# defaults unless marked "example". Check with: BINARY check
+
+# name = "Workshop"            # default: host name
+# listen = "0.0.0.0:47801"     # TCP and UDP
+# discovery = true             # answer searches on UDP port 47800
+
+[permissions]                  # what a paired phone may do
+# read_sensors = true
+# configure_sensors = true
+# control_recording = true
+
+[recording]                    # recording itself always starts switched off
+# keep_free_mb = 500
+# when_full = "stop"           # or "drop_video"
+
+[bluetooth]
+# classic = false              # RFCOMM: sensors and control
+# low_energy = false           # GATT: sensors and control at low rates
+
+[sources]
+# hwmon = true                 # temperatures, voltages, fans known to the kernel
+# iio = true
+# bridge = true                # socket for external programs
+# simulated = false            # adds generated sensors, marked as simulated
+
+# --- Examples ----------------------------------------------------------------
+# Check wiring, address and registers against the data sheet of YOUR part.
+
+# [[gpio]]
+# name = "Door contact"
+# chip = "/dev/gpiochip0"
+# line = 17                    # line offset, see `gpioinfo`
+# pull = "up"
+# active_low = true
+# debounce_us = 5000
+
+# TMP102-compatible temperature sensor: 12-bit, 1/16 degC per step.
+# [[i2c]]
+# name = "Room temperature"
+# kind = "temperature"
+# unit = "degC"
+# bus = "/dev/i2c-1"
+# address = 0x48
+# register = [0x00]
+# length = 2
+# max_rate_hz = 4
+# fields = [{ channel = "value", shift = 4, signed = true, scale = 0.0625 }]
+
+# MCP3008-compatible ADC, channel 0, 3.3 V reference: 10-bit result.
+# [[spi]]
+# name = "Potentiometer"
+# kind = "voltage"
+# unit = "V"
+# device = "/dev/spidev0.0"
+# speed_hz = 1000000
+# transfer = [0x01, 0x80, 0x00]
+# max_rate_hz = 200
+# adc = true
+# fields = [{ channel = "value", bytes = 3, bits = 10, scale = 0.00322265625 }]
+
+# [[uart]]
+# name = "Scale"
+# kind = "weight"
+# unit = "g"
+# device = "/dev/ttyUSB0"
+# baud = 9600
+# channels = ["value"]

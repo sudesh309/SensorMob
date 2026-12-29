@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SensBridge</string>
+    <string name="channel_active">Active connections and recording</string>
+    <string name="stop_all">Stop everything</string>
+</resources>

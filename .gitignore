@@ -1,0 +1,22 @@
+/target/
+**/build/
+**/.gradle/
+**/.kotlin/
+local.properties
+*.apk
+*.aab
+*.so
+*.o
+*.elf
+*.bin
+__pycache__/
+*.pyc
+.idea/
+*.iml
+# Never commit identities, trust stores, pairing material or recordings
+*.key
+identity.bin
+trust.json
+/recordings/
+.claude/settings.local.json
+android-app/gradle/wrapper/gradle-wrapper.jar*
