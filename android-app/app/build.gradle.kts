@@ -50,6 +50,8 @@ android {
             it.systemProperty("jna.library.path", rootDir.resolve("../target/debug").path)
             it.systemProperty("daemon", rootDir.resolve("../target/debug/sensbridge-pi").path)
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
+            // Robolectric downloads Android itself; as in settings.gradle.kts.
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
             // On GitHub the log is all there is to find out why a test failed.
             it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
             providers.gradleProperty("shots").orNull?.let { d -> it.systemProperty("shots", d) } // -Pshots=DIR saves pictures
