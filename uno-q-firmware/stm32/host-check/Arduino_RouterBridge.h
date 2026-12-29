@@ -10,10 +10,12 @@
 enum { A0 = 100, A1, A2, A3, A4, A5 };
 enum { LOW, HIGH };
 enum { INPUT, OUTPUT, INPUT_PULLUP };
+enum { MSBFIRST = 1 };
 uint32_t micros();
 uint32_t millis();
 int analogRead(int pin);
 int digitalRead(int pin);
+void digitalWrite(int pin, int level);
 void pinMode(int pin, int mode);
 void delay(uint32_t ms);
 struct SerialPort {

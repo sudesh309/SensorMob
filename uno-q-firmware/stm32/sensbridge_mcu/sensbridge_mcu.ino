@@ -12,6 +12,9 @@
 
 #include "board_config.h"
 #include "sb_bridge.h"
+#ifdef SB_BUS_SENSORS
+#include "bus_sensors.h"
+#endif
 
 static const int ANALOG_PINS[] = SB_ANALOG_PINS;
 static const int DIGITAL_PINS[] = SB_DIGITAL_PINS;
@@ -22,7 +25,15 @@ static const size_t SIM_COUNT = 1;
 #else
 static const size_t SIM_COUNT = 0;
 #endif
-static const size_t COUNT = ANALOG_COUNT + DIGITAL_COUNT + SIM_COUNT;
+#ifdef SB_BUS_SENSORS
+static constexpr SbBusSensor BUS_SENSORS[] = SB_BUS_SENSORS;
+static_assert(sb_all_valid(BUS_SENSORS), "a sensor in SB_BUS_SENSORS is described wrongly; see bus_sensors.h");
+static const size_t BUS_COUNT = sizeof BUS_SENSORS / sizeof BUS_SENSORS[0];
+#else
+static const size_t BUS_COUNT = 0;
+#endif
+static const size_t BUS_FIRST = ANALOG_COUNT + DIGITAL_COUNT;
+static const size_t COUNT = BUS_FIRST + BUS_COUNT + SIM_COUNT;
 static_assert(COUNT <= SB_MAX_SENSORS, "too many inputs for SB_MAX_SENSORS");
 
 struct Input {
@@ -30,7 +41,12 @@ struct Input {
     char name[16];
     uint64_t period_us; /* 0 = off */
     uint64_t due_us;
+    bool started;      /* bus sensors: identified and switched on */
+    uint64_t retry_us; /* after a failure: not before this time */
 };
+/* A bus that does not answer can block for a while. Trying it at the full rate
+ * would hold up the other inputs. */
+static const uint64_t RETRY_AFTER_US = 1000000;
 
 /* The router's serial connection, as in Arduino's library. */
 #ifndef ARDUINO_ROUTER_SERIAL
@@ -57,8 +73,9 @@ static bool send_text(void *, const char *text) {
 }
 
 static uint8_t configure(void *, uint8_t id, uint32_t rate_mhz) {
-    if (rate_mhz > SB_MAX_RATE_HZ * 1000ul) return SB_ERR_RATE;
     Input &in = inputs[id - 1];
+    if (rate_mhz > in.info.max_rate_mhz) return SB_ERR_RATE;
+    if (!in.period_us) in.started = false; /* it may have been exchanged meanwhile */
     in.period_us = rate_mhz ? 1000000000ull / rate_mhz : 0;
     in.due_us = now_us(nullptr);
     return SB_OK;
@@ -83,19 +100,27 @@ static void add(size_t i, const char *prefix, int number, const char *kind, cons
 }
 
 /* False if the hardware failed: then there is no value to report. */
-static bool read_input(size_t i, sb_value &v) {
+static bool read_input(size_t i, sb_value *v) {
+#ifdef SB_BUS_SENSORS
+    if (i >= BUS_FIRST && i < BUS_FIRST + BUS_COUNT) {
+        const SbBusSensor &s = BUS_SENSORS[i - BUS_FIRST];
+        if (!inputs[i].started) inputs[i].started = sb_bus_start(s);
+        if (inputs[i].started) inputs[i].started = sb_bus_read(s, v);
+        return inputs[i].started;
+    }
+#endif
     if (i < ANALOG_COUNT) {
         int count = analogRead(ANALOG_PINS[i]);
         if (count < 0) return false; /* the core returns its error codes here */
 #ifdef SB_ADC_VOLTS_PER_COUNT
-        v.f32 = count * (SB_ADC_VOLTS_PER_COUNT);
+        v->f32 = count * (SB_ADC_VOLTS_PER_COUNT);
 #else
-        v.i32 = count;
+        v->i32 = count;
 #endif
     } else if (i < ANALOG_COUNT + DIGITAL_COUNT) {
-        v.i32 = digitalRead(DIGITAL_PINS[i - ANALOG_COUNT]) == HIGH;
+        v->i32 = digitalRead(DIGITAL_PINS[i - ANALOG_COUNT]) == HIGH;
     } else {
-        v.i32 = (int32_t)(millis() % 1000);
+        v->i32 = (int32_t)(millis() % 1000);
     }
     return true;
 }
@@ -114,6 +139,17 @@ void setup() {
         pinMode(DIGITAL_PINS[i], INPUT_PULLUP);
         add(ANALOG_COUNT + i, "Digital D", DIGITAL_PINS[i], "digital_input", "", SB_GPIO, SB_I32);
     }
+#ifdef SB_BUS_SENSORS
+    sb_bus_begin(BUS_SENSORS, BUS_COUNT);
+    for (size_t i = 0; i < BUS_COUNT; i++) {
+        const SbBusSensor &s = BUS_SENSORS[i];
+        Input &in = inputs[BUS_FIRST + i];
+        float rate = s.max_rate_hz < SB_MAX_RATE_HZ ? s.max_rate_hz : SB_MAX_RATE_HZ;
+        in.info = { (uint8_t)(BUS_FIRST + i + 1), s.name, s.kind, s.unit, (uint8_t)(s.spi ? SB_SPI : SB_I2C), SB_F32,
+                    sb_field_count(s), s.range_min, s.range_max, s.resolution, (uint32_t)(rate * 1000) };
+        sb_add_sensor(&bridge, &in.info);
+    }
+#endif
     if (SIM_COUNT) add(COUNT - 1, "Sim sawtooth ", 0, "analog_input", "", SB_SIMULATED, SB_I32);
 
     Bridge.begin();
@@ -131,10 +167,13 @@ void loop() {
             in.due_us += late * in.period_us;
             sb_skip(&bridge, late);
         }
-        sb_value v;
+        if (t < in.retry_us) continue;
+        sb_value v[SB_MAX_CHANNELS];
         bool ok = read_input(i, v);
+        bool on_bus = i >= BUS_FIRST && i < BUS_FIRST + BUS_COUNT;
+        in.retry_us = ok || !on_bus ? 0 : t + RETRY_AFTER_US;
         sb_report_fault(&bridge, in.info.id, ok ? SB_OK : SB_ERR_HARDWARE); /* sends changes only */
-        if (ok) sb_publish(&bridge, in.info.id, t, &v);
+        if (ok) sb_publish(&bridge, in.info.id, t, v);
     }
     sb_poll(&bridge);
 

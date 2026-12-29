@@ -15,6 +15,22 @@
 /* Digital inputs, read with the internal pull-up enabled. */
 #define SB_DIGITAL_PINS { 2, 3 }
 
+/* I2C and SPI sensors, described with the values from their data sheets. All
+ * settings are explained in bus_sensors.h. Which pins belong to Wire, Wire1 and
+ * SPI is in Arduino's documentation of the board. Two examples:
+ *
+ * #define SB_BUS_SENSORS { \
+ *   { .name = "Room temperature", .kind = "temperature", .unit = "degC", \
+ *     .wire = &Wire, .address = 0x48, .max_rate_hz = 4, \
+ *     .request = { 0x00 }, .length = 2, \
+ *     .fields = { { .bytes = 2, .shift = 4, .is_signed = true, .scale = 0.0625f } } }, \
+ *   { .name = "Potentiometer", .kind = "voltage", .unit = "V", \
+ *     .spi = &SPI, .select_pin = 10, .spi_hz = 1000000, .max_rate_hz = 200, \
+ *     .request = { 0x01, 0x80, 0x00 }, \
+ *     .fields = { { .bytes = 3, .bits = 10, .scale = 3.3f / 1024 } } } }
+ *
+ * They fit a TMP102 and channel 0 of an MCP3008 with a 3.3 V reference. */
+
 /* Upper sampling limit. Sampling is timed in loop(), not by a hardware timer. */
 #define SB_MAX_RATE_HZ 200
 

@@ -7,6 +7,8 @@
 #   scripts/build-mcu.sh router           run the sketch on this PC with Arduino's
 #                                         real library, router and our service
 #   scripts/build-mcu.sh upload [PORT]    build and flash
+#
+# BOARD_CONFIG=FILE uses your own file in place of board_config.h.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROUTER_VERSION=${ROUTER_VERSION:-v0.11.0}
@@ -20,17 +22,22 @@ assemble() { # arduino-cli only sees files inside the sketch folder
     rm -rf "$out/sensbridge_mcu"
     mkdir -p "$out/sensbridge_mcu"
     cp "$src"/sensbridge_mcu/* "$proto"/sb_bridge.[ch] "$out/sensbridge_mcu/"
+    [ -z "$1" ] || cp "$1" "$out/sensbridge_mcu/board_config.h"
 }
 
 case ${1:-} in
 check)
     mkdir -p "$out"
-    for extra in "" "-DSB_ADC_VOLTS_PER_COUNT=0.01f -DSB_SIMULATED_SENSOR=1"; do
-        gcc -std=c99 "${warn[@]}" -c "$proto/sb_bridge.c" -o "$out/sb_bridge.o"
-        # shellcheck disable=SC2086 # several options
-        g++ -std=c++17 "${warn[@]}" $extra -I"$proto" -I"$src/host-check" "$src/host-check/main.cpp" "$out/sb_bridge.o" -o "$out/sketch-check"
-        [ -n "$extra" ] || "$out/sketch-check"
-    done
+    gcc -std=c99 "${warn[@]}" -c "$proto/sb_bridge.c" -o "$out/sb_bridge.o"
+    run() { # PROGRAM CONFIG [OPTION...]
+        assemble "$2"
+        g++ -std=gnu++17 "${warn[@]}" "${@:3}" -I"$src/host-check" -I"$out/sensbridge_mcu" "$src/host-check/$1.cpp" "$out/sb_bridge.o" -o "$out/$1"
+    }
+    run main "" -DSB_ADC_VOLTS_PER_COUNT=0.01f -DSB_SIMULATED_SENSOR=1
+    run main ""
+    "$out/main"
+    run bus "$src/host-check/bus_config.h"
+    "$out/bus"
     if command -v arm-none-eabi-gcc >/dev/null; then
         arm-none-eabi-gcc -std=c99 "${warn[@]}" -Os -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard \
             -c "$proto/sb_bridge.c" -o "$out/sb_bridge-m33.o"
@@ -69,14 +76,14 @@ router)
     ;;
 build | upload)
     command -v arduino-cli >/dev/null || { echo "arduino-cli is required" >&2; exit 1; }
-    assemble
+    assemble "${BOARD_CONFIG:-}"
     arduino-cli compile --fqbn "$FQBN" --warnings all "$out/sensbridge_mcu"
     if [ "$1" = upload ]; then
         arduino-cli upload --fqbn "$FQBN" ${2:+--port "$2"} "$out/sensbridge_mcu"
     fi
     ;;
 *)
-    sed -n '2,10s/^# \{0,1\}//p' "$0"
+    sed -n '2,12s/^# \{0,1\}//p' "$0"
     exit 2
     ;;
 esac
