@@ -14,7 +14,8 @@ Updated 2026-12-29. For whoever continues, person or tool.
 | 7 Hardening | hostile input, limits, 30-minute load done; long runs on devices open |
 | 8 Documentation and release | documents done; licence, release signing and hardware results open |
 
-Results: [TEST_REPORT.md](../reports/TEST_REPORT.md).
+Results: [TEST_REPORT.md](../reports/TEST_REPORT.md). GitHub repeats the host, ARM,
+firmware and app tests for every pull request ([BUILD_GUIDE.md](BUILD_GUIDE.md)).
 
 ## Blockers
 
@@ -30,7 +31,7 @@ Raspberry Pi or PC running `sensbridge-pi`. Then `RASPBERRY_PI.md` and
 
 ## Ideas for later
 
-- Continuous integration
+- Emulator tests on GitHub
 - Other languages in the app
 - Video from the boards
 - Moving Bluetooth on the boards to zbus 6

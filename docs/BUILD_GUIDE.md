@@ -4,7 +4,7 @@ Everything builds on 64-bit Linux. Developed on Ubuntu 24.04.
 
 | Part | Needs | Command |
 |---|---|---|
-| Core, daemons, tests | Rust 1.97 or newer, C and C++ compiler, Python 3 | `cargo test --workspace` |
+| Core, daemons, tests | Rust 1.97 or newer, C and C++ compiler, Python 3, `ffmpeg`, `dbus-daemon` | `cargo test --workspace` |
 | Boards | target `aarch64-unknown-linux-musl` | `scripts/build-edge.sh` |
 | Package for the boards | the above | `scripts/build-edge.sh package` |
 | ARM tests | `qemu-user-static`, `gcc-aarch64-linux-gnu`, target `aarch64-unknown-linux-gnu` | `scripts/build-edge.sh test` |
@@ -46,6 +46,19 @@ scripts/build-android.sh connectedDebugAndroidTest
 
 The test against a daemon runs only with the arguments `host`, `port` and
 `code`; see `OnDeviceTest.kt`.
+
+## Automatic tests on GitHub
+
+`.github/workflows/tests.yml` runs the tests, lints, ARM build, firmware build
+and app build for every pull request and every change of `main`. It uses the
+scripts above and fixed versions of all tools; raise them there on purpose.
+
+Each run offers `SensBridge-debug.apk` for 30 days: *Actions*, the run,
+*Artifacts*. This needs a GitHub account. Every run signs with a new throwaway
+key, so Android refuses to install such an APK over another one. **Uninstalling
+the old one first deletes its pairings and recordings.**
+
+The tests in the emulator and on hardware do not run there.
 
 ## Other checks
 
