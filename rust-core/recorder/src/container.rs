@@ -115,7 +115,9 @@ impl Chunk {
         let u64_at = |b: &[u8], i: usize| u64::from_le_bytes(b[i..i + 8].try_into().expect("8 bytes"));
         Ok(self
             .payload
-            .chunks_exact(FRAME_ENTRY_LEN)
+            .as_chunks::<FRAME_ENTRY_LEN>()
+            .0
+            .iter()
             .map(|b| FrameEntry {
                 sequence: u64_at(b, 0),
                 timestamp_ns: u64_at(b, 8),

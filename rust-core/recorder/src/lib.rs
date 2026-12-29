@@ -11,12 +11,14 @@
 pub mod container;
 pub mod fmp4;
 pub mod manifest;
+mod export;
 mod recorder;
 mod select;
 mod session;
 mod storage;
 mod verify;
 
+pub use export::{export_csv, load_series};
 pub use manifest::{Manifest, SessionStatus, StreamRecord};
 pub use recorder::{Offer, Recorder, RecorderConfig, RecorderState, RecorderStatus, StreamStatus};
 pub use select::{Mode, Origin, Selection, StreamInfo, StreamKey, StreamMedia};

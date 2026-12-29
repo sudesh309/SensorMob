@@ -19,13 +19,16 @@ use std::time::{Duration, Instant};
 /// Adds board-specific facts to each health report.
 pub type HealthProbe = Box<dyn Fn(&mut HealthReport) + Send>;
 
+/// Starts board-specific parts; may add to the health report.
+pub type ExtraFn = fn(&Config, &Arc<Node>, &Arc<SensorHub>, &Stop) -> Result<Option<HealthProbe>, String>;
+
 /// What distinguishes one daemon from another.
 pub struct Profile {
     pub binary: &'static str,
     pub kind: DeviceKind,
     pub default_config: &'static str,
     /// Start board-specific sources.
-    pub extra: fn(&Config, &Arc<Node>, &Arc<SensorHub>, &Stop) -> Result<Option<HealthProbe>, String>,
+    pub extra: ExtraFn,
 }
 
 const USAGE: &str = "\

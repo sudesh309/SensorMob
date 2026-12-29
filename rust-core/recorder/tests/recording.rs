@@ -481,7 +481,7 @@ fn interrupted_session_is_recovered_up_to_the_damage() {
         f.set_len(len - 37).unwrap();
     }
     assert_eq!(recover_sessions(crash.path(), Some(&n)).unwrap(), Vec::<String>::new(), "active session is left alone");
-    assert_eq!(recover_sessions(crash.path(), None).unwrap(), [n.clone()]);
+    assert_eq!(recover_sessions(crash.path(), None).unwrap(), std::slice::from_ref(&n));
     let v = verify_session(crash.path(), &n).unwrap();
     assert!(v.is_intact(), "{v:?}");
     let m = Manifest::load(&sess).unwrap();
@@ -523,4 +523,33 @@ fn verification_detects_every_kind_of_damage() {
     assert!(matches!(delete_session(&r.root(), &n, Some(&n)), Err(RecorderError::InUse)));
     delete_session(&r.root(), &n, None).unwrap();
     assert!(list_sessions(&r.root()).unwrap().is_empty());
+}
+
+#[test]
+fn export_to_csv_and_charts() {
+    let dir = tempfile::tempdir().unwrap();
+    let rec = Recorder::new(dir.path().into(), PHONE, Arc::new(DiskProbe), Arc::new(|| 0));
+    let mut info = sensor_info(PI, DeviceKind::RaspberryPi, Origin::Remote, 1, ClockDomain::LinuxBoottime);
+    let StreamMedia::Sensor(d) = &mut info.media else { unreachable!() };
+    d.channels = vec!["=HYPERLINK(\"x\")".into(), "y".into()];
+    rec.describe(info);
+    let name = rec.start(Selection::mode(Mode::Full), RecorderConfig { min_free_bytes: 0, ..Default::default() }).unwrap();
+    for n in 0..1000u64 {
+        let s = Sample { sequence: n, timestamp_ns: 5000 + n, accuracy: 3, values: SampleValues::F32(vec![0.1, n as f32]) };
+        assert_eq!(rec.offer_sample(key(PI, 1), &s), Offer::Accepted);
+    }
+    let clock = manifest::ClockRecord { device_id: PI, domain: ClockDomain::LinuxBoottime, offset_ns: 6000, uncertainty_ns: 1, drift_ppm: None, measured_at_ns: 0 };
+    rec.set_clocks(vec![clock]);
+    rec.stop().unwrap();
+    assert!(rec.wait_finalized(WAIT));
+    let out = tempfile::tempdir().unwrap();
+    let files = export_csv(dir.path(), &name, out.path()).unwrap();
+    let text = std::fs::read_to_string(&files[0]).unwrap();
+    let lines: Vec<_> = text.lines().collect();
+    assert_eq!(lines[0], "sequence,timestamp_ns,recorder_time_ns,accuracy,\"'=HYPERLINK(\"\"x\"\") [m/s^2]\",\"y [m/s^2]\"");
+    assert_eq!((lines[1], lines[1000], lines.len()), ("0,5000,-1000,3,0.1,0", "999,5999,-1,3,0.1,999", 1001));
+    let c = load_series(dir.path(), &name, key(PI, 1), 100).unwrap();
+    assert_eq!((c.len(), c[1].sequence), (100, 10));
+    assert!(load_series(dir.path(), &name, key(PI, 2), 100).is_err());
+    assert!(export_csv(dir.path(), "../x", out.path()).is_err());
 }

@@ -195,7 +195,7 @@ struct VideoSink {
 }
 
 enum Sink {
-    Sensor(SensorSink),
+    Sensor(Box<SensorSink>),
     Video(Box<VideoSink>),
 }
 
@@ -380,12 +380,12 @@ impl SessionWriter {
             Ok(f)
         };
         Ok(match info.media {
-            StreamMedia::Sensor(_) => Sink::Sensor(SensorSink {
+            StreamMedia::Sensor(_) => Sink::Sensor(Box::new(SensorSink {
                 file: open(self.dir.join(stream_dir(info)).join(format!("{stem}.sbr")))?,
                 batch: None,
                 batch_since: Instant::now(),
                 index: vec![],
-            }),
+            })),
             StreamMedia::Video(_) => Sink::Video(Box::new(VideoSink {
                 mp4: None,
                 segment: 0,
@@ -623,16 +623,14 @@ impl StreamWriter {
                     s.file.sync()?;
                 }
             }
-            Some(Sink::Video(v)) => {
-                if sync {
-                    v.flush_index()?;
-                    v.index.sync()?;
-                    if let Some(m) = &mut v.mp4 {
-                        m.get_mut().sync()?;
-                    }
+            Some(Sink::Video(v)) if sync => {
+                v.flush_index()?;
+                v.index.sync()?;
+                if let Some(m) = &mut v.mp4 {
+                    m.get_mut().sync()?;
                 }
             }
-            None => {}
+            Some(Sink::Video(_)) | None => {}
         }
         Ok(())
     }

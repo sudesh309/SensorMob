@@ -1,0 +1,38 @@
+[package]
+name = "sb-uniffi"
+description = "Kotlin-facing API of the SensBridge core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sb-protocol.workspace = true
+sb-core.workspace = true
+sb-crypto.workspace = true
+sb-recorder.workspace = true
+sb-transport.workspace = true
+log.workspace = true
+thiserror.workspace = true
+uniffi = "0.33"
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = { version = "0.15", default-features = false }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[features]
+# Builds the generator binary; never enabled for the library itself.
+bindgen = ["uniffi/cli"]
+
+[lib]
+name = "sensbridge"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+required-features = ["bindgen"]

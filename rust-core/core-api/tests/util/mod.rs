@@ -1,4 +1,4 @@
-#![allow(dead_code)]
+#![allow(dead_code, clippy::type_complexity)]
 //! In-process test rig: real nodes, real sockets on loopback, simulated data.
 
 use sb_core::*;

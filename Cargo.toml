@@ -9,6 +9,7 @@ members = [
     "rust-core/transport",
     "rust-core/recorder",
     "rust-core/core-api",
+    "rust-core/uniffi-bindings",
     "edge-node/sensor-bridge",
     "edge-node/common",
     "edge-node/raspberry-pi",

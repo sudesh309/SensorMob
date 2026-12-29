@@ -324,7 +324,7 @@ impl Responder {
         match self.mode {
             HandshakeMode::Pair => {
                 let m2 = write(&mut self.noise, name_payload(&self.name))?;
-                Ok((m2, ResponderNext::AwaitMessage3(self)))
+                Ok((m2, ResponderNext::AwaitMessage3(Box::new(self))))
             }
             HandshakeMode::Session => {
                 let key: [u8; 32] =
@@ -346,6 +346,6 @@ impl Responder {
 }
 
 pub enum ResponderNext {
-    AwaitMessage3(Responder),
+    AwaitMessage3(Box<Responder>),
     Done(Box<Established>),
 }

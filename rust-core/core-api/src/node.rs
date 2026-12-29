@@ -619,6 +619,8 @@ impl Inner {
         let mut slot = self.udp.write().unwrap_or_else(|e| e.into_inner());
         if slot.is_none() {
             let s = Arc::new(UdpSocket::bind(addr)?);
+            // Keyframes arrive in bursts; the kernel may grant less.
+            let _ = rustix::net::sockopt::set_socket_recv_buffer_size(&s, 1 << 20);
             *slot = Some(s.clone());
             let i = self.clone();
             std::thread::Builder::new().name("sb-udp".into()).spawn(move || udp::run(i, s))?;

@@ -39,7 +39,7 @@ pub struct SessionSummary {
     pub manifest: Result<Manifest, String>,
 }
 
-fn session_path(root: &Path, name: &str) -> Result<PathBuf, RecorderError> {
+pub(crate) fn session_path(root: &Path, name: &str) -> Result<PathBuf, RecorderError> {
     // Names come from the UI: accept only what the recorder itself generates.
     let ok = name.strip_prefix("session_").is_some_and(|r| {
         r.split_once('_').is_some_and(|(y, n)| {
