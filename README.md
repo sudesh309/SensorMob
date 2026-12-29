@@ -16,6 +16,7 @@ Mobile sensor data
 
 | I want to | Read |
 |---|---|
+| get the app | [Newest release](https://github.com/sudesh309/SensorMob/releases/latest) |
 | use it | [User guide](docs/USER_GUIDE.md), [Troubleshooting](docs/TROUBLESHOOTING.md) |
 | install it | [Deployment](docs/DEPLOYMENT_GUIDE.md), [Raspberry Pi](docs/RASPBERRY_PI_GUIDE.md), [UNO Q](docs/UNO_Q_GUIDE.md) |
 | connect my own program | [Sensor bridge](docs/SENSOR_BRIDGE_PROTOCOL.md) |

@@ -35,8 +35,8 @@ For phones only, which makes a smaller file:
 ABIS=arm64-v8a scripts/build-android.sh assembleDebug
 ```
 
-`assembleRelease` produces an unsigned APK. Sign it with your own key and keep
-that key outside the repository.
+`assembleRelease` produces an unsigned APK; `scripts/sign-apk.sh` signs it. Keep
+your key outside the repository.
 
 Tests in an emulator or on a phone:
 
@@ -57,14 +57,60 @@ The tests in the emulator and on hardware do not run there.
 
 ### APK
 
-`.github/workflows/apk.yml` builds an APK for every pull request and every
-change of `main`. To get it: *Actions*, *Android APK*, the newest run, and the
-download link at the bottom of its page. *Run workflow* there builds one on
-demand. Downloading needs a GitHub account; the files stay for 90 days.
+`.github/workflows/apk.yml` builds the app:
 
-Every run signs with a new throwaway key, so Android refuses to install such an
-APK over another one. **Uninstalling the old one first deletes its pairings and
-recordings.**
+| When | Result |
+|---|---|
+| every change of `main`, or *Actions*, *Android APK*, *Run workflow* | `SensBridge.apk` under *Releases* |
+| every pull request | a test APK on the page of the run, for 30 days |
+
+Test APKs, and releases without a signing key, are signed with a throwaway key.
+Android refuses to install them over another build.
+
+### Signing key
+
+With a permanent key, a new release installs over the old one and keeps its
+data. Create it once, on a computer with Java (Android Studio includes it), in a
+folder **outside this repository**. Choose a password when asked:
+
+```bash
+keytool -genkeypair -keystore sensbridge.p12 -storetype PKCS12 -alias sensbridge -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=SensBridge"
+```
+
+**Keep `sensbridge.p12` and the password safe, in two places.** Without them no
+update is possible; everyone has to uninstall first. GitHub does not give them
+back.
+
+Turn the key into text. Linux:
+
+```bash
+base64 -w0 sensbridge.p12
+```
+
+macOS:
+
+```bash
+base64 -i sensbridge.p12
+```
+
+Windows, in PowerShell, copies it to the clipboard:
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\sensbridge.p12")) | Set-Clipboard
+```
+
+In the repository on GitHub, open *Settings*, *Secrets and variables*,
+*Actions*, *New repository secret*, and create two:
+
+| Name | Value |
+|---|---|
+| `APK_KEYSTORE_BASE64` | the text |
+| `APK_KEYSTORE_PASSWORD` | the password |
+
+The next build of `main` uses them. Every release names the fingerprint of its
+key; it must stay the same. Only the job that signs and publishes gets the key,
+and only for `main`. Still, whoever may write to this repository can change that
+workflow and so use the key ([ADR 14](ADR/0014-signing-separate-from-building.md)).
 
 ## Other checks
 

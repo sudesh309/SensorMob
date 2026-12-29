@@ -15,6 +15,9 @@ __pycache__/
 *.iml
 # Never commit identities, trust stores, pairing material or recordings
 *.key
+*.jks
+*.keystore
+*.p12
 identity.bin
 trust.json
 /recordings/

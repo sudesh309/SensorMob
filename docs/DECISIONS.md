@@ -15,3 +15,4 @@
 | 11 | [Text frames through arduino-router](ADR/0011-text-frames-through-arduino-router.md) |
 | 12 | [External programs over JSON lines](ADR/0012-external-programs-over-json-lines.md) |
 | 13 | [The phone always connects](ADR/0013-the-phone-always-connects.md) |
+| 14 | [Signing separate from building](ADR/0014-signing-separate-from-building.md) |
