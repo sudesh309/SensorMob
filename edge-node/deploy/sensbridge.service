@@ -1,0 +1,56 @@
+[Unit]
+Description=SensBridge sensor and camera bridge
+Documentation=file:/usr/share/doc/sensbridge
+Wants=network-online.target
+After=network-online.target bluetooth.service
+
+[Service]
+Type=notify
+ExecStart=/usr/local/bin/@BINARY@ run
+Restart=on-failure
+RestartSec=2
+WatchdogSec=60
+TimeoutStopSec=90
+
+User=sensbridge
+Group=sensbridge
+# Groups that own the buses are added by install.sh as far as they exist.
+SupplementaryGroups=@GROUPS@
+StateDirectory=sensbridge
+StateDirectoryMode=0700
+RuntimeDirectory=sensbridge
+RuntimeDirectoryMode=0750
+
+# Only what the service needs: network, D-Bus (Bluetooth), its own state, and
+# the device nodes its groups may open.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0027
+DeviceAllow=char-gpiochip rw
+DeviceAllow=char-i2c rw
+DeviceAllow=char-spi rw
+DeviceAllow=char-ttyAMA rw
+DeviceAllow=char-ttyS rw
+DeviceAllow=char-ttyUSB rw
+DeviceAllow=char-ttyACM rw
+
+[Install]
+WantedBy=multi-user.target
