@@ -53,12 +53,18 @@ The test against a daemon runs only with the arguments `host`, `port` and
 and app build for every pull request and every change of `main`. It uses the
 scripts above and fixed versions of all tools; raise them there on purpose.
 
-Each run offers `SensBridge-debug.apk` for 30 days: *Actions*, the run,
-*Artifacts*. This needs a GitHub account. Every run signs with a new throwaway
-key, so Android refuses to install such an APK over another one. **Uninstalling
-the old one first deletes its pairings and recordings.**
-
 The tests in the emulator and on hardware do not run there.
+
+### APK
+
+`.github/workflows/apk.yml` builds an APK for every pull request and every
+change of `main`. To get it: *Actions*, *Android APK*, the newest run, and the
+download link at the bottom of its page. *Run workflow* there builds one on
+demand. Downloading needs a GitHub account; the files stay for 90 days.
+
+Every run signs with a new throwaway key, so Android refuses to install such an
+APK over another one. **Uninstalling the old one first deletes its pairings and
+recordings.**
 
 ## Other checks
 
