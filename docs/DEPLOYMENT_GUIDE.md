@@ -8,15 +8,17 @@
 
 ## Phone
 
-Copy the APK (see [BUILD_GUIDE.md](BUILD_GUIDE.md)) to the phone and open it; Android asks whether this source may
+On the phone, open
+[the newest release](https://github.com/sudesh309/SensorMob/releases/latest),
+download `SensBridge.apk` and open it; Android asks whether this source may
 install apps. Or, with USB debugging switched on:
 
 ```bash
-adb install -r app-debug.apk
+adb install -r SensBridge.apk
 ```
 
 Android 9 or newer. An update keeps settings, pairings and recordings as long as
-it is signed with the same key. **Uninstalling deletes them**, so export first.
+it is signed with the same key and not older. **Uninstalling deletes them**, so export first.
 
 ## Network
 
@@ -34,5 +36,5 @@ reachable from the internet.
 6. The procedures in `tests/hardware`, results in `reports/`
 7. Version in `Cargo.toml` and `android-app/app/build.gradle.kts`
 8. Licence chosen, notices of the dependencies included
-9. Release APK signed with the release key
+9. The release names the same signing key as the one before
 10. `docs/IMPLEMENTATION_STATUS.md`, `KNOWN_LIMITATIONS.md` and the report updated

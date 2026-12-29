@@ -15,8 +15,10 @@ android {
         minSdk = 28
         // 37 makes access to the local network a permission of its own; not handled yet.
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        val version = "0.1.0" // read by .github/workflows/apk.yml, too
+        val build = providers.gradleProperty("buildNumber").orNull?.toInt()
+        versionCode = build ?: 1
+        versionName = if (build == null) version else "$version ($build)"
         // JNA also brings processors that the Rust library is not built for.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -36,7 +38,7 @@ android {
     }
     buildTypes {
         release {
-            // Unsigned: signing keys do not belong in the repository.
+            // Signed by scripts/sign-apk.sh: keys do not belong in the repository or the build.
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

@@ -25,7 +25,8 @@
 - The picture keeps the orientation that the phone had when the camera started.
 - Recording goes on in the background with a notification. Some manufacturers
   stop such apps anyway; exclude SensBridge from battery optimization then.
-- The provided APK is signed with a debug key. An app store needs your own key.
+- Without a signing key from the owner, a new release cannot be installed over
+  an old one ([BUILD_GUIDE.md](BUILD_GUIDE.md)).
 
 ## UNO Q
 
