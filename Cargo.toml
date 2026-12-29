@@ -15,6 +15,7 @@ members = [
     "edge-node/raspberry-pi",
     "edge-node/uno-q",
     "tests/integration",
+    "tests/performance",
     "uno-q-firmware/bridge-protocol",
     "uno-q-firmware/bridge-protocol/host-sim",
 ]

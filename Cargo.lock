@@ -1638,6 +1638,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sb-perf"
+version = "0.1.0"
+dependencies = [
+ "sb-core",
+ "sb-protocol",
+ "sb-recorder",
+ "sb-transport",
+ "tempfile",
+]
+
+[[package]]
 name = "sb-phone-sim"
 version = "0.1.0"
 dependencies = [

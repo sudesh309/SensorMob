@@ -1,0 +1,20 @@
+# Android phone
+
+Note model, Android version and sensors.
+
+| # | Step | Expected |
+|---|---|---|
+| 1 | Install, start, refuse all permissions | app usable, says what is missing |
+| 2 | Sensor list | agrees with another sensor app |
+| 3 | Enable accelerometer, lie the phone flat | about 9.8 m/s² on z |
+| 4 | Find and pair a board | listed; code accepted once |
+| 5 | Send phone sensors and receive board sensors together | both move live |
+| 6 | Camera stream 10 min | picture on the board (`ffplay`), note frame rate, latency, temperature |
+| 7 | Recording off: inspect storage | nothing written |
+| 8 | Record all modes for 1 min each | verify intact, video plays |
+| 9 | Screen off 10 min while recording | no gaps beyond the reported ones |
+| 10 | Kill the app while recording, start again | session recovered |
+| 11 | Leave Wi-Fi with Bluetooth configured, return | continues over Bluetooth, returns to Wi-Fi |
+| 12 | Incoming call, camera used by another app | camera fault shown, recovers |
+| 13 | Two boards at once | both live, disconnecting one leaves the other |
+| 14 | Android versions: oldest supported, 14, newest | steps 1 to 8 |
