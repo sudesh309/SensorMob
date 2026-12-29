@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <stdlib.h>
+#include <sys/ioctl.h>
 #include <termios.h>
 
 static int terminal = -1;
@@ -72,6 +73,10 @@ int main() {
     fflush(stdout);
     setup();
     for (;;) {
+        /* The router locks its port. A real port is free again once the router
+         * has ended, but this one stays open here and would remain locked for
+         * everyone except root. */
+        ioctl(other, TIOCNXCL);
         loop();
         __loopHook();
     }
