@@ -131,6 +131,52 @@ fn lost_frames_are_counted_and_announcements_retried() {
     }
 }
 
+/// Bytes that arduino-router and the serial line carry for one text frame.
+fn wire(text: &str) -> usize {
+    text.len() + 11
+}
+
+#[test]
+fn readings_are_grouped_to_fit_the_line() {
+    const LINE: u32 = 11_520; // 115200 baud
+    for (adc, imu, waits_ms) in [(50, 0, 10), (500, 0, 25), (500, 100, 130)] {
+        let mut r = Rig::new();
+        r.mcu.line(LINE);
+        r.run_ms(20);
+        r.link.configure(1, Some(f64::from(adc)), r.now());
+        r.link.configure(2, (imu > 0).then_some(f64::from(imu)), r.now());
+        r.run_ms(50);
+        r.events.clear();
+        let (mut bytes, mut worst) = (0, 0);
+        for ms in 0..2000 {
+            r.mcu.advance(1000);
+            if ms % (1000 / adc) == 0 {
+                r.mcu.publish_volts(1.0);
+            }
+            if imu > 0 && ms % (1000 / imu) == 0 {
+                r.mcu.publish_imu([1, 2, 3]);
+            }
+            let now = r.now();
+            r.events.extend(r.link.poll(now));
+            r.link.take_output().iter().for_each(|t| r.mcu.receive(t));
+            while let Some(t) = r.mcu.take() {
+                bytes += wire(&t);
+                for e in r.link.on_text(&t, now).unwrap() {
+                    if let McuEvent::Samples { missing, samples } = &e {
+                        assert_eq!(*missing, 0);
+                        worst = worst.max(r.mcu.now_us() - samples[0].timestamp_us);
+                    }
+                    r.events.push(e);
+                }
+            }
+        }
+        assert!(bytes / 2 < LINE as usize, "{adc}+{imu} Hz need {} bytes/s", bytes / 2);
+        assert!(worst <= waits_ms * 1000 + 2000, "{adc}+{imu} Hz waited {worst} us");
+        let sent = r.samples().0.len() as i32;
+        assert!((sent - 2 * (adc + imu)).abs() < 80, "{sent} samples");
+    }
+}
+
 #[test]
 fn mcu_reboot_restores_configuration() {
     let mut r = Rig::new();

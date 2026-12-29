@@ -40,7 +40,15 @@ unknown sensor, 2 rate, 3 hardware. NaN means unknown.
 - Silence of 3 s ends the link on either side; both start over by themselves.
 - Linux recognizes a reset because the uptime no longer fits the elapsed time.
 - Configurations are repeated up to 5 times, 250 ms apart.
-- Samples wait at most 10 ms to be sent together. Without a link they are
-  dropped and counted, never replayed later as if they were new.
+- Samples wait 10 ms to be sent together. When many readings per second would
+  not fit the serial line that way, they wait longer (at most 250 ms), because
+  a frame costs the same however many samples it holds. The target is three
+  quarters of the line. Frames of several sensors are spaced out.
+- Readings that the microcontroller could not take in time are counted in
+  `samples_dropped`.
+- Without a link samples are dropped and counted, never replayed later as if
+  they were new.
+- Without a link the microcontroller registers `sb_down` with the router again
+  every 2 s: the router forgets it when it restarts or reopens the serial port.
 - Sample times are the microcontroller's own clock. Linux measures how it
   relates to its clock and passes that relation on.

@@ -32,6 +32,12 @@ struct Input {
     uint64_t due_us;
 };
 
+/* The router's serial connection, as in Arduino's library. */
+#ifndef ARDUINO_ROUTER_SERIAL
+#define ARDUINO_ROUTER_SERIAL Serial1
+#endif
+static const uint32_t LINE_BYTES_PER_S = 115200 / 10;
+
 static Input inputs[COUNT];
 static sb_bridge bridge;
 
@@ -60,6 +66,15 @@ static uint8_t configure(void *, uint8_t id, uint32_t rate_mhz) {
 
 static void on_text(String text) { sb_receive(&bridge, text.c_str(), text.length()); }
 
+/* The router forgets that sb_down is ours when it restarts or reopens the serial
+ * port. The library would wait forever for the answer if it got lost, so this
+ * sends the request itself: [0, 0xffffffff, "$/register", ["sb_down"]]. The
+ * library ignores the answer to a number it did not use. */
+static void register_again() {
+    static const uint8_t request[] = "\x94\x00\xce\xff\xff\xff\xff\xaa$/register\x91\xa7sb_down";
+    ARDUINO_ROUTER_SERIAL.write(request, sizeof request - 1);
+}
+
 static void add(size_t i, const char *prefix, int number, const char *kind, const char *unit, uint8_t method, uint8_t dtype) {
     Input &in = inputs[i];
     snprintf(in.name, sizeof in.name, "%s%d", prefix, number);
@@ -86,7 +101,7 @@ static bool read_input(size_t i, sb_value &v) {
 }
 
 void setup() {
-    const sb_platform os = { nullptr, send_text, now_us, configure };
+    const sb_platform os = { nullptr, send_text, now_us, configure, LINE_BYTES_PER_S };
     sb_init(&bridge, &os);
     for (size_t i = 0; i < ANALOG_COUNT; i++) {
 #ifdef SB_ADC_VOLTS_PER_COUNT
@@ -102,7 +117,7 @@ void setup() {
     if (SIM_COUNT) add(COUNT - 1, "Sim sawtooth ", 0, "analog_input", "", SB_SIMULATED, SB_I32);
 
     Bridge.begin();
-    Bridge.provide_safe("sb_down", on_text);
+    while (!Bridge.provide_safe("sb_down", on_text)) delay(1000);
 }
 
 void loop() {
@@ -111,11 +126,22 @@ void loop() {
         uint64_t t = now_us(nullptr);
         if (!in.period_us || t < in.due_us) continue;
         in.due_us += in.period_us;
-        if (in.due_us < t) in.due_us = t + in.period_us; /* skip missed slots */
+        if (in.due_us <= t) { /* too late for some readings: go on with the next */
+            uint32_t late = (uint32_t)((t - in.due_us) / in.period_us + 1);
+            in.due_us += late * in.period_us;
+            sb_skip(&bridge, late);
+        }
         sb_value v;
         bool ok = read_input(i, v);
         sb_report_fault(&bridge, in.info.id, ok ? SB_OK : SB_ERR_HARDWARE); /* sends changes only */
         if (ok) sb_publish(&bridge, in.info.id, t, &v);
     }
     sb_poll(&bridge);
+
+    static uint32_t registered_ms = millis();
+    if (sb_is_linked(&bridge)) registered_ms = millis();
+    else if (millis() - registered_ms >= 2000) {
+        registered_ms = millis();
+        register_again();
+    }
 }

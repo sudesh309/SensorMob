@@ -11,7 +11,15 @@ enum { FLAG_ACK = 1 };
 #define HEALTH_EVERY_US 1000000u
 #define RETRY_US 200000u
 #define BATCH_AGE_US 10000u
+#define BATCH_AGE_MAX_US 250000u
 #define SAMPLES_HEADER 16
+/* On the wire: base64 of our headers and checksum, and the router's envelope. */
+#define ENVELOPE_BYTES 11
+#define FRAME_WIRE_BYTES ((SB_HEADER + SAMPLES_HEADER + 4) * 4 / 3 + 3 + ENVELOPE_BYTES)
+/* Groups of several sensors that are due together follow each other at this
+ * distance. Sending them at once would fill the serial driver's buffer, and
+ * waiting for it delays the next readings. */
+#define LINE_BACKLOG_US 40000u
 
 uint32_t sb_crc32(const uint8_t *p, size_t n) {
     uint32_t c = 0xffffffffu;
@@ -100,6 +108,11 @@ static uint16_t send_frame(sb_bridge *b, uint8_t type, uint8_t flags, const uint
     p += len;
     p = put(p, sb_crc32(f, (size_t)(p - f)), 4);
     b64_encode(f, (size_t)(p - f), text);
+    if (b->os.line_bytes_per_s) {
+        uint64_t now = b->os.micros(b->os.ctx);
+        if (b->line_free_us < now) b->line_free_us = now;
+        b->line_free_us += (uint64_t)(strlen(text) + ENVELOPE_BYTES) * 1000000u / b->os.line_bytes_per_s;
+    }
     bool sent = b->os.send(b->os.ctx, text);
     if (ok) *ok = sent;
     return seq;
@@ -114,6 +127,24 @@ static sb_slot *find(sb_bridge *b, uint8_t id) {
 void sb_init(sb_bridge *b, const sb_platform *os) {
     memset(b, 0, sizeof *b);
     b->os = *os;
+    b->batch_age_us = BATCH_AGE_US;
+}
+
+/* Every frame costs the same however many samples it holds. Wait only as long
+ * as needed to stay below three quarters of the line; the rest is for control
+ * messages and variation. */
+static void adapt_batches(sb_bridge *b) {
+    uint64_t samples = 0, frames = 0, budget = (uint64_t)b->os.line_bytes_per_s * 3 / 4;
+    b->batch_age_us = BATCH_AGE_US;
+    if (!budget) return;
+    for (uint8_t i = 0; i < b->count; i++) {
+        if (!b->slots[i].rate_mhz) continue;
+        frames++;
+        samples += (uint64_t)b->slots[i].rate_mhz * (4u + 4u * b->slots[i].info->channels) * 4 / 3;
+    }
+    samples /= 1000; /* bytes per second */
+    uint64_t age = samples < budget ? frames * FRAME_WIRE_BYTES * 1000000u / (budget - samples) : BATCH_AGE_MAX_US;
+    if (age > BATCH_AGE_US) b->batch_age_us = age < BATCH_AGE_MAX_US ? (uint32_t)age : BATCH_AGE_MAX_US;
 }
 
 bool sb_add_sensor(sb_bridge *b, const sb_sensor *s) {
@@ -168,6 +199,8 @@ bool sb_publish(sb_bridge *b, uint8_t id, uint64_t t_us, const sb_value *v) {
     s->pending++;
     return true;
 }
+
+void sb_skip(sb_bridge *b, uint32_t samples) { b->samples_dropped += samples; }
 
 static void send_fault(sb_bridge *b, const sb_slot *s) {
     uint8_t p[2] = { s->info->id, s->fault };
@@ -252,7 +285,13 @@ void sb_receive(sb_bridge *b, const char *text, size_t n) {
         break;
     case T_CONFIG: {
         uint8_t r[3];
-        uint8_t err = plen == 5 && find(b, p[0]) ? b->os.configure(b->os.ctx, p[0], (uint32_t)get(p + 1, 4)) : SB_ERR_UNKNOWN_SENSOR;
+        sb_slot *s = plen == 5 ? find(b, p[0]) : NULL;
+        uint32_t rate = s ? (uint32_t)get(p + 1, 4) : 0;
+        uint8_t err = s ? b->os.configure(b->os.ctx, p[0], rate) : SB_ERR_UNKNOWN_SENSOR;
+        if (!err) {
+            s->rate_mhz = rate;
+            adapt_batches(b);
+        }
         r[0] = f[2];
         r[1] = f[3];
         r[2] = err;
@@ -292,7 +331,8 @@ void sb_poll(sb_bridge *b) {
             }
     }
     for (uint8_t i = 0; i < b->count; i++)
-        if (b->slots[i].pending && now - b->slots[i].first_us >= BATCH_AGE_US) flush(b, &b->slots[i]);
+        if (b->slots[i].pending && now - b->slots[i].first_us >= b->batch_age_us && b->line_free_us <= now + LINE_BACKLOG_US)
+            flush(b, &b->slots[i]);
     if (!b->last_health_us || now - b->last_health_us >= HEALTH_EVERY_US) {
         uint8_t p[16], *q = p;
         b->last_health_us = now ? now : 1;

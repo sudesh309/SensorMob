@@ -8,4 +8,6 @@ Status: accepted
 
 **Alternatives.** Opening the serial port directly fights the router. Binary arguments: support could not be confirmed.
 
-**Consequences.** A third more bytes. Rates are limited; see the known limitations.
+**Consequences.** A third more bytes on a line of 115200 baud. Readings are
+therefore sent in groups as large as the load requires. Measured limits are in
+the [firmware guide](../STM32_FIRMWARE_GUIDE.md).

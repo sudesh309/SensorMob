@@ -60,6 +60,9 @@ typedef struct {
     uint64_t (*micros)(void *ctx);
     /* Apply a new rate (0 = stop). Return SB_OK or an sb_error. */
     uint8_t (*configure)(void *ctx, uint8_t sensor_id, uint32_t rate_mhz);
+    /* What the serial line carries, or 0 if it does not matter. With many
+     * readings per second they are sent in larger groups to fit. */
+    uint32_t line_bytes_per_s;
 } sb_platform;
 
 typedef struct {
@@ -67,6 +70,7 @@ typedef struct {
     bool announced;         /* acknowledged by the MPU */
     uint32_t next_seq;      /* sequence number of the next sample */
     uint8_t fault;          /* last reported sb_error */
+    uint32_t rate_mhz;      /* as configured by the MPU */
     /* samples waiting to be sent together */
     uint8_t pending;
     uint32_t first_seq;
@@ -83,6 +87,8 @@ typedef struct {
     uint8_t info_wait;      /* sensor whose announcement awaits its ack */
     uint16_t info_seq;
     uint32_t samples_dropped, frames_rejected;
+    uint32_t batch_age_us;  /* longest wait for more samples */
+    uint64_t line_free_us;  /* when everything sent so far has left */
     uint8_t count;
     sb_slot slots[SB_MAX_SENSORS];
 } sb_bridge;
@@ -93,6 +99,8 @@ bool sb_add_sensor(sb_bridge *b, const sb_sensor *info);
 /* Queue one sample; `values` holds info->channels entries. While the MPU is
  * not reachable samples are counted as dropped, not stored. */
 bool sb_publish(sb_bridge *b, uint8_t sensor_id, uint64_t t_us, const sb_value *values);
+/* Count samples that could not be taken in time. */
+void sb_skip(sb_bridge *b, uint32_t samples);
 void sb_report_fault(sb_bridge *b, uint8_t sensor_id, uint8_t error);
 /* Feed one received text frame. */
 void sb_receive(sb_bridge *b, const char *text, size_t len);

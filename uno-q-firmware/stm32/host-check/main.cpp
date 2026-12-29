@@ -15,6 +15,10 @@ static bool broken;
 int analogRead(int pin) { return broken ? -5 : pin; } /* like the core, whose errors are negative */
 int digitalRead(int) { return HIGH; }
 void pinMode(int, int) {}
+void delay(uint32_t) {}
+SerialPort Serial1;
+static unsigned registrations;
+size_t SerialPort::write(const uint8_t *, size_t n) { registrations++; return n; }
 void BridgeClass::notify(const char *m, String t) {
     assert(!strcmp(m, "sb_up"));
     sent.push_back(t.c_str());
@@ -80,5 +84,8 @@ int main() {
     }
     printf("sketch: %u sensors, %u samples in 6 s at 100 Hz, %u fault reports\n", sensors, samples, faults);
     assert(sensors == COUNT && samples >= 595 && samples <= 605 && faults == 2);
+    assert(registrations == 0); /* only without a link */
+    for (int i = 0; i < 10000; i++) { clock_us += 1000; loop(); } /* nobody answers */
+    assert(registrations >= 2 && registrations <= 5);
     return 0;
 }

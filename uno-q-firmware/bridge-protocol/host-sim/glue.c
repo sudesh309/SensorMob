@@ -34,13 +34,14 @@ static uint8_t do_configure(void *c, uint8_t id, uint32_t mhz) {
 
 sim *sim_new(void) {
     sim *s = calloc(1, sizeof *s);
-    sb_platform os = { s, do_send, do_micros, do_configure };
+    sb_platform os = { s, do_send, do_micros, do_configure, 0 };
     s->now_us = 1000;
     sb_init(&s->b, &os);
     sb_add_sensor(&s->b, &SENSORS[0]);
     sb_add_sensor(&s->b, &SENSORS[1]);
     return s;
 }
+void sim_line(sim *s, uint32_t bytes_per_s) { s->b.os.line_bytes_per_s = bytes_per_s; }
 void sim_free(sim *s) { free(s); }
 void sim_advance(sim *s, uint64_t us) { s->now_us += us; sb_poll(&s->b); }
 uint64_t sim_now(const sim *s) { return s->now_us; }

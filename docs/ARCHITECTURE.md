@@ -138,4 +138,9 @@ writer, one UDP reader, one recorder writer, one per polled sensor. The expected
 number of peers is small, and blocking code is easier to follow and test than an
 async runtime across the Kotlin border.
 
+Readings for the screen go through their own bounded queue and thread, because
+an app that is slow to draw must not hold up the connection or a recording.
+What is older than half a second is skipped there and counted; recordings and
+other devices still get it.
+
 Decisions with their alternatives: [DECISIONS.md](DECISIONS.md).

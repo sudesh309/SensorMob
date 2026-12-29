@@ -15,6 +15,11 @@ uint32_t millis();
 int analogRead(int pin);
 int digitalRead(int pin);
 void pinMode(int pin, int mode);
+void delay(uint32_t ms);
+struct SerialPort {
+    size_t write(const uint8_t *data, size_t size);
+};
+extern SerialPort Serial1;
 
 class String {
     std::string s;
@@ -27,7 +32,7 @@ public:
 struct BridgeClass {
     void (*down)(String) = nullptr;
     void begin(unsigned long = 115200) {}
-    void provide_safe(const char *, void (*f)(String)) { down = f; }
+    bool provide_safe(const char *, void (*f)(String)) { down = f; return true; }
     void notify(const char *method, String text);
 };
 extern BridgeClass Bridge;

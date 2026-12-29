@@ -11,6 +11,7 @@ struct Raw {
 unsafe extern "C" {
     fn sim_new() -> *mut Raw;
     fn sim_free(s: *mut Raw);
+    fn sim_line(s: *mut Raw, bytes_per_s: u32);
     fn sim_advance(s: *mut Raw, us: u64);
     fn sim_now(s: *const Raw) -> u64;
     fn sim_receive(s: *mut Raw, t: *const c_char, n: usize);
@@ -49,6 +50,10 @@ impl SimMcu {
         let p = unsafe { sim_new() };
         assert!(!p.is_null());
         Self(p)
+    }
+    /// Tell the firmware what its serial line carries.
+    pub fn line(&mut self, bytes_per_s: u32) {
+        unsafe { sim_line(self.0, bytes_per_s) }
     }
     /// Advance simulated time and run the firmware poll function once.
     pub fn advance(&mut self, us: u64) {

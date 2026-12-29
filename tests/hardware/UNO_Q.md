@@ -10,5 +10,5 @@
 | 6 | Digital pin to ground | value changes |
 | 7 | One, then all sensors at 200 Hz for 10 min | note `samples_dropped`, CPU load, real rate |
 | 8 | Reset the microcontroller | link back within 5 s, clock relation renewed |
-| 9 | Restart the service, then the router | link back each time |
+| 9 | Restart the service, then the router | link back each time; note whether the microcontroller was reset with the router |
 | 10 | Record together with the phone | both clocks in the manifest |

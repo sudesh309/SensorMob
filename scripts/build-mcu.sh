@@ -4,9 +4,12 @@
 #   scripts/build-mcu.sh check            run the sketch on this PC (fake board)
 #                                         and cross-compile the protocol code
 #   scripts/build-mcu.sh build            build with arduino-cli
+#   scripts/build-mcu.sh router           run the sketch on this PC with Arduino's
+#                                         real library, router and our service
 #   scripts/build-mcu.sh upload [PORT]    build and flash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+ROUTER_VERSION=${ROUTER_VERSION:-v0.11.0}
 FQBN=${FQBN:-arduino:zephyr:unoq}
 src=uno-q-firmware/stm32
 proto=uno-q-firmware/bridge-protocol/c
@@ -36,6 +39,34 @@ check)
         echo "arm-none-eabi-gcc not found: Cortex-M33 compilation skipped" >&2
     fi
     ;;
+router)
+    command -v go >/dev/null || { echo "go is required to build arduino-router" >&2; exit 1; }
+    core=$(printf '%s\n' "$(arduino-cli config get directories.data)"/packages/arduino/hardware/zephyr/*/cores/arduino | sort -V | tail -1)
+    libs=$(arduino-cli config get directories.user)/libraries
+    for need in "$core/api" "$libs/Arduino_RouterBridge"; do
+        [ -d "$need" ] || { echo "not installed: $need (see docs/STM32_FIRMWARE_GUIDE.md)" >&2; exit 1; }
+    done
+    d=$out/router
+    mkdir -p "$d"
+    GOBIN=$PWD/$d go install "github.com/arduino/arduino-router@$ROUTER_VERSION"
+    # Only the portable part of the core; the rest would replace this PC's own headers.
+    mkdir -p "$d/core"
+    ln -sfn "$core/api" "$d/core/api"
+    ln -sfn "$core/DebugLog.h" "$d/core/DebugLog.h" # the core replaces this library
+    # Foreign code is a system include: its warnings are not ours to fix.
+    flags=(-O1 -pthread -ffunction-sections -DARDUINO=10607 -DARDUINO_ARCH_ZEPHYR -DARDUINO_UNO_Q -include stdlib.h
+        -I"$src/router-check/shim" -I"$proto" -I"$src/sensbridge_mcu" -isystem "$d/core")
+    for l in "$libs"/{Arduino_RouterBridge,Arduino_RPClite}/src "$libs"/{MsgPack,DebugLog,ArxContainer,ArxTypeTraits}; do
+        flags+=(-isystem "$l")
+    done
+    gcc -std=c99 "${warn[@]}" -c "$proto/sb_bridge.c" -o "$d/sb_bridge.o"
+    g++ -std=gnu++17 -Wall -Wextra "${flags[@]}" -include Arduino.h -x c++ -c "$src/sensbridge_mcu/sensbridge_mcu.ino" -o "$d/sketch.o"
+    g++ -std=gnu++17 -Wall -Wextra "${flags[@]}" -c "$src/router-check/main.cpp" -o "$d/main.o"
+    g++ -std=gnu++17 -w -Wl,--gc-sections "${flags[@]}" "$libs/Arduino_RouterBridge/src/singletons.cpp" \
+        "$core"/api/{String,Print,Stream,IPAddress,Common}.cpp "$core/itoa.cpp" "$d"/{main,sketch,sb_bridge}.o -o "$d/board"
+    SB_ROUTER=$PWD/$d/arduino-router SB_BOARD=$PWD/$d/board \
+        cargo test -p sensbridge-unoq --test real_router -- --ignored --nocapture --test-threads 1
+    ;;
 build | upload)
     command -v arduino-cli >/dev/null || { echo "arduino-cli is required" >&2; exit 1; }
     assemble
@@ -45,7 +76,7 @@ build | upload)
     fi
     ;;
 *)
-    sed -n '2,8s/^# \{0,1\}//p' "$0"
+    sed -n '2,10s/^# \{0,1\}//p' "$0"
     exit 2
     ;;
 esac

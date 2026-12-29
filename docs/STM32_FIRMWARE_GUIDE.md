@@ -12,16 +12,35 @@
 scripts/build-mcu.sh check
 ```
 
-runs the sketch on the PC against the Linux code with an imitated Arduino core,
-and compiles the protocol for a Cortex-M33. This needs no Arduino tools and
-**does not prove** that the sketch builds or runs on the board.
+runs the sketch on the PC with an imitated Arduino core, and compiles the
+protocol for a Cortex-M33. This needs no Arduino tools.
+
+```bash
+scripts/build-mcu.sh router
+```
+
+runs the sketch on the PC with Arduino's real library and the real
+`arduino-router`, connected to our Linux service and a test phone. Pins, Zephyr
+and the serial driver are replaced; the line is slowed down to 115200 baud. It
+also needs Go. The first step on a real board is still open.
 
 ```bash
 scripts/build-mcu.sh build
 ```
 
-builds the real firmware. It needs `arduino-cli`, the core for the UNO Q and the
-library `Arduino_RouterBridge`. `upload` also writes it to a connected board.
+builds the real firmware. `upload` also writes it to a connected board. Both
+need `arduino-cli` with the board's core and Arduino's library:
+
+```bash
+arduino-cli core install arduino:zephyr
+```
+
+```bash
+arduino-cli lib install Arduino_RouterBridge
+```
+
+Built with arduino-cli 1.6.1, core 1.1.0 and Arduino_RouterBridge 0.4.4: 88 kB
+of program memory (11 %) and 40 kB of RAM (15 %).
 
 ## Calibration
 
@@ -36,6 +55,20 @@ with `sb_report_fault`. Never publish a made-up value.
 
 ## Limits
 
-16 sensors, 6 values each, 200 Hz as configured. Sampling is timed in `loop()`,
-so intervals vary slightly; each sample carries its actual time. What the
-router really sustains is unknown until measured.
+- 16 sensors, 6 values each, 200 Hz as configured.
+- Sampling is timed in `loop()`, so intervals vary slightly; each sample carries
+  its actual time.
+- `analogRead` delivers 10 bits unless the sketch changes that. The core returns
+  negative numbers for errors; the sketch reports those as a fault.
+- Arduino's library accepts messages up to 256 bytes. Ours stay below.
+- The serial line is the bottleneck. On a PC, with the line slowed down to
+  115200 baud, 6 inputs reached:
+
+| Asked for, each | Readings per second | Share |
+|---|---|---|
+| 25 Hz | 149 | 99 % |
+| 50 Hz | 302 | 101 % |
+| 100 Hz | 603 | 101 % |
+| 200 Hz | 842 | 70 %, the rest is reported as lost |
+
+  The board itself was not part of this measurement.

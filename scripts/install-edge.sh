@@ -22,7 +22,8 @@ install)
     getent passwd sensbridge >/dev/null ||
         useradd --system --user-group --home-dir /var/lib/sensbridge --no-create-home --shell /usr/sbin/nologin sensbridge
     groups=()
-    for g in gpio i2c spi dialout; do
+    # arduino-router: may open the socket to the UNO Q's microcontroller.
+    for g in gpio i2c spi dialout arduino-router; do
         if getent group "$g" >/dev/null; then groups+=("$g"); fi
     done
     systemctl stop sensbridge.service 2>/dev/null || true
