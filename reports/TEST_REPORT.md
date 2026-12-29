@@ -15,6 +15,9 @@ UNO Q.** All readings were generated or came from the emulator.
 | ARM code under QEMU | core, protocol, recorder, drivers | 119 passed |
 | Android 14 emulator | Keystore, sensor, camera to MP4, daemon both ways | 4 passed |
 | Android 14 emulator | release build with code shrinking: start, sensor page, switch a sensor on | works |
+| Android 14 emulator | published APK (build 7): install, start, pair with a real daemon by code, connect | works |
+| Android 14 emulator | update signed with the same key | pairing and identity kept, reconnects by itself |
+| Android 14 emulator | update with another key; older version | Android refuses both |
 | Build | firmware for the UNO Q with Arduino's tools | 88 kB flash, 40 kB RAM |
 | Build | daemons for 64-bit ARM | build, start under QEMU |
 | Lint | clippy; Android lint | clean; 0 errors, 6 warnings |
