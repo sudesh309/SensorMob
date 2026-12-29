@@ -5,5 +5,5 @@
 mod message;
 mod server;
 
-pub use message::{ClientMessage, Register, Role, ServerMessage, Status, BRIDGE_VERSION};
+pub use message::{parse_kind, ClientMessage, Register, Role, ServerMessage, Status, BRIDGE_VERSION};
 pub use server::{BridgeHost, BridgeServer, RateControl};

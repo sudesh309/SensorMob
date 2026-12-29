@@ -849,7 +849,8 @@ impl Inner {
     }
 
     /// Add, change or drop one reason for a sensor to run and apply the
-    /// combined demand. Returns the configured rate, `None` when stopped.
+    /// combined demand. Returns the configured rate; `None` when stopped or
+    /// when the source is event driven and has no rate.
     fn demand(&self, id: SensorId, who: Demand, rate: Option<f64>) -> Result<Option<f64>, CoreError> {
         let desc = lock(&self.caps).sensor(id).cloned().ok_or(sb_registry::RegistryError::UnknownSensor(id))?;
         if rate.is_some_and(|r| !r.is_finite() || r <= 0.0) {
@@ -872,7 +873,7 @@ impl Inner {
             Ok(actual) => {
                 drop(all);
                 let state = if after.is_some() { Availability::Active } else { Availability::Inactive };
-                let running = after.map(|_| actual);
+                let running = after.and((actual > 0.0).then_some(actual));
                 let msgs = {
                     let mut c = lock(&self.caps);
                     let rate = c.set_rate(id, running).ok().flatten();

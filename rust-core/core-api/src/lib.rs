@@ -158,7 +158,8 @@ pub trait NodeHandler: Send + Sync {
     fn on_frame(&self, _frame: IncomingFrame<'_>) {}
 
     /// Start (`Some(rate)`), re-rate, or stop (`None`) a local sensor. Returns
-    /// the rate actually configured. Called only when effective demand changes.
+    /// the rate actually configured, or 0 for event-driven sources without one.
+    /// Called only when effective demand changes.
     fn set_sensor_demand(&self, _sensor: SensorId, _rate_hz: Option<f64>) -> Result<f64, String> {
         Err("sensor control is not supported".into())
     }

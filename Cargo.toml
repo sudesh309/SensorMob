@@ -10,6 +10,9 @@ members = [
     "rust-core/recorder",
     "rust-core/core-api",
     "edge-node/sensor-bridge",
+    "edge-node/common",
+    "edge-node/raspberry-pi",
+    "edge-node/uno-q",
     "uno-q-firmware/bridge-protocol",
     "uno-q-firmware/bridge-protocol/host-sim",
 ]
@@ -49,6 +52,14 @@ getrandom = "0.4"
 rustix = { version = "1", features = ["fs", "time", "net", "system"] }
 log = "0.4"
 base64 = "0.22"
+toml = "0.9"
+signal-hook = "0.3"
+gpiocdev = "0.8"
+i2cdev = "0.6"
+spidev = "0.7"
+serialport = { version = "4", default-features = false }
+zbus = "5"
+rmpv = "1"
 tempfile = "3"
 proptest = "1"
 

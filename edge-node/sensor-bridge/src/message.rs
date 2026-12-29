@@ -94,7 +94,8 @@ pub enum ServerMessage {
     Dropped { batches: u64 },
 }
 
-pub(crate) fn parse_kind(s: &str) -> SensorKind {
+/// Kind from its snake_case name.
+pub fn parse_kind(s: &str) -> SensorKind {
     // The enum's own serde names are CamelCase; producers use snake_case.
     let camel: String = s
         .split('_')
