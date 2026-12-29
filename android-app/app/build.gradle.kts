@@ -48,6 +48,8 @@ android {
             it.systemProperty("jna.library.path", rootDir.resolve("../target/debug").path)
             it.systemProperty("daemon", rootDir.resolve("../target/debug/sensbridge-pi").path)
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
+            // On GitHub the log is all there is to find out why a test failed.
+            it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
             providers.gradleProperty("shots").orNull?.let { d -> it.systemProperty("shots", d) } // -Pshots=DIR saves pictures
             // Android's cleaner uses a class that desktop Java keeps to itself.
             it.jvmArgs("--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED")
