@@ -34,10 +34,13 @@ fn confirm(link: &mut Link, est: &mut Established) -> Result<(), CoreError> {
 
 fn initiate(inner: &Inner, link: &mut Link, mut init: Initiator) -> Result<Established, CoreError> {
     let closer = link.closer.clone();
-    with_deadline(&closer, inner.tuning.handshake_timeout, || {
+    let started = Instant::now();
+    let mut accepted = false;
+    let r = with_deadline(&closer, inner.tuning.handshake_timeout, || {
         write_frame(&mut link.writer, &init.client_hello())?;
         let sh = read_frame(&mut link.reader, MAX_HANDSHAKE_MESSAGE)?;
         let m1 = init.on_server_hello(&inner.identity, &sh)?;
+        accepted = true;
         write_frame(&mut link.writer, &m1)?;
         let m2 = read_frame(&mut link.reader, MAX_HANDSHAKE_MESSAGE)?;
         let (mut est, m3) = init.on_message2(&m2)?;
@@ -46,7 +49,13 @@ fn initiate(inner: &Inner, link: &mut Link, mut init: Initiator) -> Result<Estab
         }
         confirm(link, &mut est)?;
         Ok(est)
-    })
+    });
+    use std::io::ErrorKind::*;
+    let hung_up = |e: &std::io::Error| matches!(e.kind(), UnexpectedEof | ConnectionReset | ConnectionAborted | BrokenPipe);
+    match r {
+        Err(CoreError::Io(e)) if accepted && hung_up(&e) && started.elapsed() < inner.tuning.handshake_timeout => Err(CoreError::Refused),
+        r => r,
+    }
 }
 
 /// Pair with the device behind `link`. The link is closed afterwards; normal

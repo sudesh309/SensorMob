@@ -110,14 +110,14 @@ struct SocketLink(std::net::TcpStream);
 impl ByteLink for SocketLink {
     fn read(&self, max: u32) -> Result<Vec<u8>, LinkError> {
         let mut b = vec![0; max as usize];
-        let n = std::io::Read::read(&mut &self.0, &mut b).map_err(|e| LinkError::Failed { message: e.to_string() })?;
+        let n = std::io::Read::read(&mut &self.0, &mut b).map_err(|e| LinkError::Failed { reason: e.to_string() })?;
         b.truncate(n);
         Ok(b)
     }
     fn write(&self, d: Vec<u8>) -> Result<(), LinkError> {
-        std::io::Write::write_all(&mut &self.0, &d).map_err(|e| LinkError::Failed { message: e.to_string() })
+        std::io::Write::write_all(&mut &self.0, &d).map_err(|e| LinkError::Failed { reason: e.to_string() })
     }
-    fn close(&self) {
+    fn disconnect(&self) {
         let _ = self.0.shutdown(std::net::Shutdown::Both);
     }
     fn peer(&self) -> String {
@@ -130,7 +130,7 @@ impl LinkOpener for SocketOpener {
         Transport::BluetoothClassic
     }
     fn open_bytes(&self) -> Result<Option<Arc<dyn ByteLink>>, LinkError> {
-        let s = std::net::TcpStream::connect(self.0).map_err(|e| LinkError::Failed { message: e.to_string() })?;
+        let s = std::net::TcpStream::connect(self.0).map_err(|e| LinkError::Failed { reason: e.to_string() })?;
         Ok(Some(Arc::new(SocketLink(s))))
     }
     fn open_packets(&self) -> Result<Option<Arc<dyn PacketLinkIo>>, LinkError> {

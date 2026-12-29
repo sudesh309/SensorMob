@@ -26,7 +26,8 @@ fn pairing_is_one_time_and_wrong_codes_are_limited() {
     assert!(phone.node.pair(link(), PairingCode::generate().unwrap()).is_err(), "pairing closed");
     let good = pi.node.open_pairing(Duration::from_secs(60)).unwrap();
     for _ in 0..5 {
-        assert!(phone.node.pair(link(), PairingCode::generate().unwrap()).is_err());
+        let e = phone.node.pair(link(), PairingCode::generate().unwrap()).unwrap_err();
+        assert!(matches!(e, CoreError::Refused), "{e}");
     }
     wait("lockout", || pi.saw(|e| *e == Event::PairingFailed { attempts_left: 0 }));
     assert!(phone.node.pair(link(), good).is_err(), "even the right code is dead after five failures");

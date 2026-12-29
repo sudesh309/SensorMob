@@ -34,6 +34,9 @@ pub enum CoreError {
     Recorder(#[from] sb_recorder::RecorderError),
     #[error("link: {0}")]
     Io(#[from] std::io::Error),
+    /// The peer hung up during the handshake, which is all it says on failure.
+    #[error("the device ended the connection: the code is wrong or has expired, or the devices are no longer paired")]
+    Refused,
     #[error("device {0} is not paired")]
     NotPaired(DeviceId),
     #[error("device {0} is not connected")]

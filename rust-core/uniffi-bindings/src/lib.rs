@@ -24,52 +24,52 @@ uniffi::setup_scaffolding!();
 #[derive(Debug, Clone, PartialEq, thiserror::Error, uniffi::Error)]
 pub enum SensBridgeError {
     /// The code is wrong or expired, or the device is not open for pairing.
-    #[error("pairing or authentication failed: {message}")]
-    Authentication { message: String },
+    #[error("pairing or authentication failed: {reason}")]
+    Authentication { reason: String },
     #[error("not paired")]
     NotPaired,
     #[error("not connected")]
     NotConnected,
-    #[error("network: {message}")]
-    Network { message: String },
-    #[error("storage: {message}")]
-    Storage { message: String },
-    #[error("{message}")]
-    Invalid { message: String },
+    #[error("network: {reason}")]
+    Network { reason: String },
+    #[error("storage: {reason}")]
+    Storage { reason: String },
+    #[error("{reason}")]
+    Invalid { reason: String },
 }
 type Res<T> = Result<T, SensBridgeError>;
 
 fn invalid(m: impl ToString) -> SensBridgeError {
-    SensBridgeError::Invalid { message: m.to_string() }
+    SensBridgeError::Invalid { reason: m.to_string() }
 }
 
 impl From<CoreError> for SensBridgeError {
     fn from(e: CoreError) -> Self {
-        let message = e.to_string();
+        let reason = e.to_string();
         match e {
-            CoreError::Crypto(_) | CoreError::WrongDevice { .. } => Self::Authentication { message },
+            CoreError::Crypto(_) | CoreError::Refused | CoreError::WrongDevice { .. } => Self::Authentication { reason },
             CoreError::NotPaired(_) => Self::NotPaired,
             CoreError::NotConnected(_) => Self::NotConnected,
-            CoreError::Io(_) => Self::Network { message },
-            CoreError::Recorder(_) => Self::Storage { message },
-            _ => Self::Invalid { message },
+            CoreError::Io(_) => Self::Network { reason },
+            CoreError::Recorder(_) => Self::Storage { reason },
+            _ => Self::Invalid { reason },
         }
     }
 }
 impl From<rec::RecorderError> for SensBridgeError {
     fn from(e: rec::RecorderError) -> Self {
-        Self::Storage { message: e.to_string() }
+        Self::Storage { reason: e.to_string() }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error, uniffi::Error)]
 pub enum SensorControlError {
-    #[error("{message}")]
-    Failed { message: String },
+    #[error("{reason}")]
+    Failed { reason: String },
 }
 impl From<uniffi::UnexpectedUniFFICallbackError> for SensorControlError {
     fn from(e: uniffi::UnexpectedUniFFICallbackError) -> Self {
-        Self::Failed { message: e.reason }
+        Self::Failed { reason: e.reason.lines().next().unwrap_or_default().into() } // the rest is a stack trace
     }
 }
 
@@ -170,7 +170,7 @@ pub fn discover(timeout_ms: u32, extra_hosts: Vec<String>) -> Res<Vec<FoundDevic
         to.extend((h.as_str(), discovery::DISCOVERY_PORT).to_socket_addrs().into_iter().flatten());
     }
     let found = discovery::discover(&to, Duration::from_millis(timeout_ms.min(30_000) as u64))
-        .map_err(|e| SensBridgeError::Network { message: e.to_string() })?;
+        .map_err(|e| SensBridgeError::Network { reason: e.to_string() })?;
     Ok(found
         .into_iter()
         .map(|d| FoundDevice {

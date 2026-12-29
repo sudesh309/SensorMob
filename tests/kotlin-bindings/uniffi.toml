@@ -1,0 +1,3 @@
+# Desktop variant of rust-core/uniffi-bindings/uniffi.toml: same API, no Android classes.
+[crates.sensbridge.bindings.kotlin]
+android = false

@@ -8,14 +8,14 @@ use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error, uniffi::Error)]
 pub enum LinkError {
-    #[error("{message}")]
-    Failed { message: String },
+    #[error("{reason}")]
+    Failed { reason: String },
 }
 
 /// Unexpected Kotlin exceptions become ordinary link errors.
 impl From<uniffi::UnexpectedUniFFICallbackError> for LinkError {
     fn from(e: uniffi::UnexpectedUniFFICallbackError) -> Self {
-        Self::Failed { message: e.reason }
+        Self::Failed { reason: e.reason.lines().next().unwrap_or_default().into() } // the rest is a stack trace
     }
 }
 
@@ -24,14 +24,14 @@ fn io_err(e: LinkError) -> io::Error {
 }
 
 /// An open byte stream, such as an RFCOMM socket. `read` and `write` are called
-/// from different threads at the same time; `close` must unblock both.
+/// from different threads at the same time; `disconnect` must unblock both.
 #[uniffi::export(with_foreign)]
 pub trait ByteLink: Send + Sync {
     /// Block for up to `max` bytes; an empty result means closed.
     fn read(&self, max: u32) -> Result<Vec<u8>, LinkError>;
     /// Block until everything is written.
     fn write(&self, data: Vec<u8>) -> Result<(), LinkError>;
-    fn close(&self);
+    fn disconnect(&self);
     fn peer(&self) -> String;
 }
 
@@ -43,7 +43,7 @@ pub trait PacketLinkIo: Send + Sync {
     fn send(&self, packet: Vec<u8>) -> Result<(), LinkError>;
     /// Block for the next packet; an empty result means closed.
     fn receive(&self) -> Result<Vec<u8>, LinkError>;
-    fn close(&self);
+    fn disconnect(&self);
     fn peer(&self) -> String;
 }
 
@@ -66,7 +66,7 @@ impl LinkProvider for Opener {
         let kind = self.kind();
         if let Some(l) = self.0.open_bytes().map_err(io_err)? {
             let c = l.clone();
-            let closer: Arc<dyn Closer> = Arc::new(move || c.close());
+            let closer: Arc<dyn Closer> = Arc::new(move || c.disconnect());
             return Ok(Link {
                 kind,
                 peer: l.peer(),
@@ -123,6 +123,6 @@ impl PacketIo for Packets {
         self.0.receive().map_err(io_err)
     }
     fn close(&self) {
-        self.0.close()
+        self.0.disconnect()
     }
 }
