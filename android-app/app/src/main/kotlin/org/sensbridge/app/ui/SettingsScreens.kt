@@ -120,6 +120,7 @@ fun DiagnosticsScreen(b: Bridge) {
             Section("This phone") {
                 Fact("Model", "${Build.MANUFACTURER} ${Build.MODEL}")
                 Fact("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                Fact("Received but not shown", "${s.notShown}")
                 Fact("Bluetooth", b.bluetooth.problem() ?: "ready")
             }
         }

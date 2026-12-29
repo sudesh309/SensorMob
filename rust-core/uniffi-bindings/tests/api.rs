@@ -7,11 +7,15 @@ use std::time::{Duration, Instant};
 struct App {
     demand: Mutex<Vec<(u32, Option<f64>)>>,
     samples: Mutex<Vec<SampleBlock>>,
+    slow: std::sync::atomic::AtomicBool,
 }
 impl AppCallbacks for App {
     fn on_event(&self, _: AppEvent) {}
     fn on_samples(&self, _: String, _: u32, b: SampleBlock) {
-        self.samples.lock().unwrap().push(b)
+        self.samples.lock().unwrap().push(b);
+        if self.slow.load(std::sync::atomic::Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
     fn on_video(&self, _: VideoPacket) {}
     fn set_sensor_demand(&self, s: u32, r: Option<f64>) -> Result<f64, SensorControlError> {
@@ -194,6 +198,25 @@ fn pairs_and_streams_over_a_link_supplied_by_the_app() {
     }
     wait("samples", &|| cb.samples.lock().unwrap().iter().map(|s| s.timestamps_ns.len()).sum::<usize>() == 20);
     assert_eq!(cb.samples.lock().unwrap()[0].values[..3], [0.0, 1.0, 2.0]);
+
+    // An app that is slow to show readings must not delay the connection or
+    // the recording; it only misses readings on the screen, and those are counted.
+    cb.slow.store(true, std::sync::atomic::Ordering::Relaxed);
+    b.start_recording(RecordMode::Downlink, vec![], vec![]).unwrap();
+    for n in 20..620u64 {
+        dev.publish(sb_protocol::SensorId(1), n, 3, sb_protocol::SampleValues::F32(vec![n as f32, 1.0, 2.0])).unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let t = Instant::now();
+    wait("recording", &|| b.recording_status().streams.iter().map(|s| s.records).sum::<u64>() == 600);
+    assert!(t.elapsed() < Duration::from_secs(1), "recording lags {:?} behind", t.elapsed());
+    std::thread::sleep(Duration::from_millis(1100));
+    let rtt = b.peers()[0].rtt_ns.unwrap();
+    assert!(rtt < 500_000_000, "round trip {rtt} ns");
+    cb.slow.store(false, std::sync::atomic::Ordering::Relaxed);
+    let shown = || cb.samples.lock().unwrap().iter().map(|s| s.timestamps_ns.len() as u64).sum::<u64>();
+    wait("every reading shown or counted", &|| shown() + b.display_skipped() == 620);
+    assert!(b.display_skipped() > 0);
     b.shutdown();
     dev.shutdown();
 }

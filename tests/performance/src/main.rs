@@ -181,11 +181,11 @@ fn main() {
         if video && tick * FPS / RATE as u64 >= frame {
             let key = frame % FPS == 0;
             let mut data = vec![0u8; (VIDEO_BPS / 8 / FPS) as usize];
-            data.chunks_exact_mut(8).for_each(|c| {
+            data.as_chunks_mut::<8>().0.iter_mut().for_each(|c| {
                 rng ^= rng << 13;
                 rng ^= rng >> 7;
                 rng ^= rng << 17;
-                c.copy_from_slice(&(rng | 0x0101_0101_0101_0101).to_le_bytes());
+                *c = (rng | 0x0101_0101_0101_0101).to_le_bytes();
             });
             data[..5].copy_from_slice(&[0, 0, 0, 1, if key { 0x65 } else { 0x41 }]);
             phone.publish_frame(0, now_ns(), key, 0, &data).unwrap();

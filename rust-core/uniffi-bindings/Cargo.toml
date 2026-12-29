@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 sb-protocol.workspace = true
+sb-buffer.workspace = true
 sb-core.workspace = true
 sb-crypto.workspace = true
 sb-recorder.workspace = true

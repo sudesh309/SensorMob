@@ -67,20 +67,22 @@ static void add(size_t i, const char *prefix, int number, const char *kind, cons
     sb_add_sensor(&bridge, &in.info);
 }
 
-static sb_value read_input(size_t i) {
-    sb_value v;
+/* False if the hardware failed: then there is no value to report. */
+static bool read_input(size_t i, sb_value &v) {
     if (i < ANALOG_COUNT) {
+        int count = analogRead(ANALOG_PINS[i]);
+        if (count < 0) return false; /* the core returns its error codes here */
 #ifdef SB_ADC_VOLTS_PER_COUNT
-        v.f32 = analogRead(ANALOG_PINS[i]) * (SB_ADC_VOLTS_PER_COUNT);
+        v.f32 = count * (SB_ADC_VOLTS_PER_COUNT);
 #else
-        v.i32 = analogRead(ANALOG_PINS[i]);
+        v.i32 = count;
 #endif
     } else if (i < ANALOG_COUNT + DIGITAL_COUNT) {
         v.i32 = digitalRead(DIGITAL_PINS[i - ANALOG_COUNT]) == HIGH;
     } else {
         v.i32 = (int32_t)(millis() % 1000);
     }
-    return v;
+    return true;
 }
 
 void setup() {
@@ -110,8 +112,10 @@ void loop() {
         if (!in.period_us || t < in.due_us) continue;
         in.due_us += in.period_us;
         if (in.due_us < t) in.due_us = t + in.period_us; /* skip missed slots */
-        sb_value v = read_input(i);
-        sb_publish(&bridge, in.info.id, t, &v);
+        sb_value v;
+        bool ok = read_input(i, v);
+        sb_report_fault(&bridge, in.info.id, ok ? SB_OK : SB_ERR_HARDWARE); /* sends changes only */
+        if (ok) sb_publish(&bridge, in.info.id, t, &v);
     }
     sb_poll(&bridge);
 }

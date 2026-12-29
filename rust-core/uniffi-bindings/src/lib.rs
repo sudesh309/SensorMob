@@ -9,6 +9,7 @@ mod types;
 pub use links::*;
 pub use types::*;
 
+use sb_buffer::{BoundedQueue, Overflow, PushOutcome};
 use sb_core::*;
 use sb_protocol as p;
 use sb_protocol::{DeviceId, SampleBatch, SampleValues, SensorId, StreamId, StreamSpec};
@@ -16,8 +17,9 @@ use sb_recorder as rec;
 use sb_transport::{connect_tcp, discovery, Link, LinkProvider};
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 uniffi::setup_scaffolding!();
 
@@ -78,6 +80,8 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for SensorControlError {
 #[uniffi::export(with_foreign)]
 pub trait AppCallbacks: Send + Sync {
     fn on_event(&self, event: AppEvent);
+    /// For display. Readings that the app does not take within half a second
+    /// are skipped here (never in a recording); see `display_skipped`.
     fn on_samples(&self, device: String, stream: u32, block: SampleBlock);
     fn on_video(&self, packet: VideoPacket);
     /// Start or re-rate (`rate_hz` set) or stop (null) a phone sensor. Return
@@ -85,16 +89,58 @@ pub trait AppCallbacks: Send + Sync {
     fn set_sensor_demand(&self, sensor: u32, rate_hz: Option<f64>) -> Result<f64, SensorControlError>;
 }
 
-struct Handler(Arc<dyn AppCallbacks>);
+/// Readings on their way to the screen. The app may be slow to take them (a
+/// pause of the garbage collector is enough), and then the network thread, which
+/// also serves control messages and the recording, must not wait for it.
+struct Display {
+    queue: BoundedQueue<(DeviceId, StreamId, SampleBatch, Instant)>,
+    skipped: AtomicU64,
+}
+/// Older readings are of no use on a live display.
+const DISPLAY_AGE: Duration = Duration::from_millis(500);
+
+impl Display {
+    fn start(app: Arc<dyn AppCallbacks>) -> std::io::Result<Arc<Self>> {
+        let d = Arc::new(Self { queue: BoundedQueue::new(1024, 4 << 20, Overflow::RejectNew), skipped: AtomicU64::new(0) });
+        let me = d.clone();
+        std::thread::Builder::new().name("sb-display".into()).spawn(move || {
+            while !me.queue.is_drained() {
+                let Some((from, stream, b, queued)) = me.queue.pop(Duration::from_secs(1)) else { continue };
+                if queued.elapsed() > DISPLAY_AGE {
+                    me.skipped.fetch_add(b.len() as u64, Relaxed);
+                } else {
+                    app.on_samples(from.to_hex(), stream.0, SampleBlock::new(b.samples()));
+                }
+            }
+        })?;
+        Ok(d)
+    }
+    fn offer(&self, from: DeviceId, stream: StreamId, b: &SampleBatch) {
+        let bytes = b.samples().iter().map(|s| 32 + s.values.len() * 8).sum();
+        if matches!(self.queue.push((from, stream, b.clone(), Instant::now()), bytes), PushOutcome::Rejected) {
+            self.skipped.fetch_add(b.len() as u64, Relaxed);
+        }
+    }
+}
+
+struct Handler {
+    app: Arc<dyn AppCallbacks>,
+    display: Arc<Display>,
+}
+impl Drop for Handler {
+    fn drop(&mut self) {
+        self.display.queue.close();
+    }
+}
 impl NodeHandler for Handler {
     fn on_event(&self, e: Event) {
-        self.0.on_event(e.into())
+        self.app.on_event(e.into())
     }
     fn on_samples(&self, from: DeviceId, stream: StreamId, b: &SampleBatch) {
-        self.0.on_samples(from.to_hex(), stream.0, SampleBlock::new(b.samples()))
+        self.display.offer(from, stream, b)
     }
     fn on_frame(&self, f: IncomingFrame<'_>) {
-        self.0.on_video(VideoPacket {
+        self.app.on_video(VideoPacket {
             device: f.from.to_hex(),
             camera: f.stream.0 & !p::CAMERA_STREAM_BASE,
             sequence: f.sequence,
@@ -106,7 +152,7 @@ impl NodeHandler for Handler {
         })
     }
     fn set_sensor_demand(&self, s: SensorId, r: Option<f64>) -> Result<f64, String> {
-        self.0.set_sensor_demand(s.0, r).map_err(|e| e.to_string())
+        self.app.set_sensor_demand(s.0, r).map_err(|e| e.to_string())
     }
 }
 
@@ -191,6 +237,7 @@ fn id(s: &str) -> Res<DeviceId> {
 #[derive(uniffi::Object)]
 pub struct SensBridge {
     node: Node,
+    display: Arc<Display>,
 }
 
 #[uniffi::export]
@@ -204,6 +251,7 @@ impl SensBridge {
         let state = PathBuf::from(&settings.state_dir);
         std::fs::create_dir_all(&state).map_err(CoreError::from)?;
         let policy = if settings.drop_video_first { rec::StoragePolicy::DropVideoFirst } else { rec::StoragePolicy::Stop };
+        let display = Display::start(callbacks.clone()).map_err(CoreError::from)?;
         let node = Node::new(
             NodeConfig {
                 name: settings.device_name,
@@ -219,11 +267,11 @@ impl SensBridge {
                 clock: p::ClockDomain::AndroidElapsedRealtime,
                 tuning: Tuning::default(),
             },
-            Arc::new(Handler(callbacks)),
+            Arc::new(Handler { app: callbacks, display: display.clone() }),
         )?;
         // Devices do not connect to the phone, but video needs a UDP socket.
         node.listen(SocketAddr::from(([0, 0, 0, 0], 0)))?;
-        Ok(Arc::new(Self { node }))
+        Ok(Arc::new(Self { node, display }))
     }
 
     pub fn device_id(&self) -> String {
@@ -231,6 +279,10 @@ impl SensBridge {
     }
     pub fn own_details(&self) -> DeviceDetails {
         DeviceDetails::new(self.node.device_info(), None)
+    }
+    /// Received readings that were not shown because the app was too slow.
+    pub fn display_skipped(&self) -> u64 {
+        self.display.skipped.load(Relaxed)
     }
     /// Disconnect everything and finish a running recording. Blocking.
     pub fn shutdown(&self) {

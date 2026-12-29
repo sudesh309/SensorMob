@@ -1721,6 +1721,7 @@ version = "0.1.0"
 dependencies = [
  "android_logger",
  "log",
+ "sb-buffer",
  "sb-core",
  "sb-crypto",
  "sb-protocol",

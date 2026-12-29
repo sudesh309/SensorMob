@@ -39,6 +39,8 @@ data class State(
     val recording: RecordingStatus? = null,
     val camera: Int? = null,
     val cameraError: String? = null,
+    /** Received readings that this phone was too slow to show. */
+    val notShown: ULong = 0u,
 ) {
     fun peer(id: String) = peers.find { it.id == id }
     fun connected(id: String) = peer(id)?.state == LinkState.CONNECTED
@@ -137,7 +139,7 @@ class Bridge(private val context: Context) {
         val peers = c.peers()
         val own = c.ownDetails()
         val rec = c.recordingStatus()
-        mutable.update { it.copy(peers = peers, paired = paired, details = details, own = own, recording = rec) }
+        mutable.update { it.copy(peers = peers, paired = paired, details = details, own = own, recording = rec, notShown = c.displaySkipped()) }
         BridgeService.update(context, serviceNeeds())
     }
 
