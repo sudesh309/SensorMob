@@ -18,7 +18,7 @@ pub use fragment::{fragment_message, Fragment, Reassembler, ReassemblyStats};
 pub use header::{flags, Header, Message, MsgType, HEADER_LEN};
 pub use ids::*;
 pub use model::*;
-pub use sample::{Sample, SampleBatch, SampleValues};
+pub use sample::{ACCURACY_UNKNOWN, Sample, SampleBatch, SampleValues};
 pub use sequence::{SequenceTracker, SequenceVerdict};
 pub use video::VideoFrame;
 

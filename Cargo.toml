@@ -9,6 +9,7 @@ members = [
     "rust-core/transport",
     "rust-core/recorder",
     "rust-core/core-api",
+    "edge-node/sensor-bridge",
     "uno-q-firmware/bridge-protocol",
     "uno-q-firmware/bridge-protocol/host-sim",
 ]

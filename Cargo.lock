@@ -930,6 +930,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sb-sensor-bridge"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "sb-protocol",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "sb-transport"
 version = "0.1.0"
 dependencies = [
