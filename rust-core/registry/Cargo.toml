@@ -1,0 +1,15 @@
+[package]
+name = "sb-registry"
+description = "SensBridge device capability registry"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sb-protocol.workspace = true
+serde.workspace = true
+thiserror.workspace = true

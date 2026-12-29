@@ -1,0 +1,18 @@
+[package]
+name = "sb-transport"
+description = "SensBridge links: TCP, UDP, discovery, packet links, congestion control"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sb-protocol.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+postcard.workspace = true
+getrandom.workspace = true
+log.workspace = true
