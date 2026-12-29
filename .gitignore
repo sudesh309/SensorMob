@@ -19,3 +19,4 @@ identity.bin
 trust.json
 /recordings/
 .claude/settings.local.json
+android-app/gradle/wrapper/gradle-wrapper.jar*

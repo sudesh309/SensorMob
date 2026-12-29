@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -259,6 +260,13 @@ class Bridge(private val context: Context) {
         pairedDevices().forEach { prefs.setWanted(it.id, false); disconnect(it.id) }
         searching.values.forEach { it.cancel() }
         waitRecordingFinished(30_000u)
+    }
+
+    /** An app never shuts down in an orderly way; only tests start it twice in one process. */
+    internal fun shutdownForTest() {
+        scope.cancel()
+        core?.shutdown()
+        core = null
     }
 
     private fun serviceNeeds(): Set<BridgeService.Need> = buildSet {

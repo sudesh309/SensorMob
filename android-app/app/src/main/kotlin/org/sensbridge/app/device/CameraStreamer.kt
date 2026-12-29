@@ -118,7 +118,7 @@ class CameraStreamer(private val context: Context, private val sink: VideoSink) 
                     // Reordered frames would add latency and break timestamps.
                     if (Build.VERSION.SDK_INT >= 29) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
                     val caps = encoder.codecInfo.getCapabilitiesForType(AVC).encoderCapabilities
-                    if (caps.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)) {
+                    if (caps?.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR) == true) {
                         setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
                     }
                 }

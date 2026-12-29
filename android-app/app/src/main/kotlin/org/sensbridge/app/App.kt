@@ -2,7 +2,7 @@ package org.sensbridge.app
 
 import android.app.Application
 
-class App : Application() {
+open class App : Application() {
     lateinit var bridge: Bridge
         private set
 
