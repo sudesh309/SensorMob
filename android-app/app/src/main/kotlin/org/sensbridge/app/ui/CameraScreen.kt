@@ -99,8 +99,8 @@ fun CameraScreen(b: Bridge) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 s.cameraError?.let { Problem(it) }
-                if (on) MainButton("Stop camera", R.drawable.sym_stop, Modifier.fillMaxWidth(), stops = true) { b.stopCamera() }
-                else MainButton("Start camera", R.drawable.sym_videocam, Modifier.fillMaxWidth()) {
+                if (on) MainButton("Stop camera", Modifier.fillMaxWidth(), R.drawable.sym_stop, stops = true) { b.stopCamera() }
+                else MainButton("Start camera", Modifier.fillMaxWidth(), R.drawable.sym_videocam) {
                     ask.launch(if (Build.VERSION.SDK_INT >= 33) arrayOf(permission.CAMERA, permission.POST_NOTIFICATIONS) else arrayOf(permission.CAMERA))
                 }
             }

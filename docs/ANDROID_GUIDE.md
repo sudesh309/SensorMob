@@ -61,6 +61,33 @@ depend on what is in use and allowed.
 
 Refusing one disables only that function.
 
+If Android does not ask any more, the app says so and opens its settings.
+
+## Design
+
+Material 3 with Jetpack Compose; reasons in
+[ADR 16](ADR/0016-one-design-from-few-parts.md).
+
+| File in `ui/` | Content |
+|---|---|
+| `Theme.kt` | all colours for light and dark, `Tone` for states |
+| `Parts.kt` | page, section, rows, status chips, buttons, empty states |
+| `Chart.kt` | line chart, loudness |
+| `Common.kt` | words, symbols and formats for the core's types |
+| `Navigation.kt` | tabs, title, the bar of a running recording |
+
+Rules for new pages:
+
+- Build them from `Parts.kt`; no colours of their own.
+- A state has a symbol and a word, never a colour alone.
+- One `MainButton` per page or card.
+- An empty place says what to do about it (`Empty`).
+- Generated data carries `Simulated()`.
+
+The symbols (`sym_*.xml`) are Google's
+[Material Symbols](https://github.com/google/material-design-icons), Apache
+License 2.0.
+
 ## Keys
 
 The identity is encrypted with a key that never leaves the Android Keystore. It
@@ -70,3 +97,9 @@ is excluded from backups, so a new phone must be paired again.
 
 `src/test` runs on a PC with the real core and a real daemon process.
 `src/androidTest` needs an emulator or phone.
+
+Both open every page. On the PC they are also opened with the largest text and
+sideways, and checked for names and for touch areas that overlap; `LogicTest`
+checks the contrast of all colours. Google's own accessibility checks do nothing
+on a PC, so `ScreensTest` runs them in the emulator. `-Pshots=DIR` saves pictures
+of the pages.

@@ -11,7 +11,10 @@ import org.sensbridge.app.ui.decimals
 import org.sensbridge.app.ui.fixed
 import org.sensbridge.app.ui.lightColors
 import org.sensbridge.app.ui.lightScheme
+import org.sensbridge.app.ui.mayStart
 import org.sensbridge.app.ui.ticks
+import org.sensbridge.core.RecordingStatus
+import org.sensbridge.core.RecordState
 import android.app.Application
 import android.hardware.Sensor
 import android.media.AudioDeviceInfo
@@ -198,6 +201,12 @@ class LogicTest {
             text.forEachIndexed { i, (a, b) -> assertTrue("$name, pair $i: ${ratio(a, b)}", ratio(a, b) >= 4.5) }
             assertTrue("$name, outline", ratio(m.outline, c.card) >= 3 && ratio(m.outline, c.page) >= 3)
         }
+    }
+
+    @Test fun aRecordingMayStartAfterAFailedOne() {
+        val status = { s: RecordState -> RecordingStatus(s, null, null, 0u, 0u, 0u, null, 0u, false, null, listOf()) }
+        assertEquals(listOf(RecordState.OFF, RecordState.FAILED), RecordState.entries.filter { status(it).mayStart() })
+        assertFalse("not known yet", (null as RecordingStatus?).mayStart())
     }
 
     @Test fun chartScalesAreRound() {

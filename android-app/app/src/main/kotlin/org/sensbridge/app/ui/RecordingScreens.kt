@@ -90,11 +90,11 @@ fun RecordScreen(b: Bridge, go: (String) -> Unit) {
             Section(null) {
                 RecordingState(r, last)
                 if (on) {
-                    MainButton("Stop recording", R.drawable.sym_stop, Modifier.fillMaxWidth(), stops = true) { b.stopRecording() }
-                    SideButton("Finish and start a new one", R.drawable.sym_add, Modifier.fillMaxWidth()) { b.restartRecording() }
+                    MainButton("Stop recording", Modifier.fillMaxWidth(), R.drawable.sym_stop, stops = true) { b.stopRecording() }
+                    SideButton("Finish and start a new one", Modifier.fillMaxWidth(), R.drawable.sym_add) { b.restartRecording() }
                 } else MainButton(
-                    "Start recording", R.drawable.sym_radio_button_checked, Modifier.fillMaxWidth(),
-                    enabled = r.state == RecordState.OFF && (mode != RecordMode.SELECTED || picked.isNotEmpty() || devices.isNotEmpty()), act = start,
+                    "Start recording", Modifier.fillMaxWidth(), R.drawable.sym_radio_button_checked,
+                    enabled = r.mayStart() && (mode != RecordMode.SELECTED || picked.isNotEmpty() || devices.isNotEmpty()), act = start,
                 )
             }
         }
@@ -286,8 +286,8 @@ private fun SoundPlayback(b: Bridge, session: String, st: SavedStream) {
     }
     DisposableEffect(Unit) { onDispose { dir.deleteRecursively() } }
     if (error) Problem("This phone cannot play the sound.")
-    if (now != null) SideButton("Stop" + if (files!!.size > 1) ", part ${n + 1} of ${files!!.size}" else "", R.drawable.sym_stop) { files = null }
-    else SideButton("Play sound", R.drawable.sym_play_arrow, enabled = !preparing) {
+    if (now != null) SideButton("Stop" + if (files!!.size > 1) ", part ${n + 1} of ${files!!.size}" else "", symbol = R.drawable.sym_stop) { files = null }
+    else SideButton("Play sound", symbol = R.drawable.sym_play_arrow, enabled = !preparing) {
         preparing = true
         error = false
         b.act {
@@ -306,7 +306,7 @@ private fun SoundPlayback(b: Bridge, session: String, st: SavedStream) {
 @Composable
 private fun Playback(file: File) {
     var open by remember { mutableStateOf(false) }
-    if (!open) return SideButton("Play ${file.name}", R.drawable.sym_play_arrow) { open = true }
+    if (!open) return SideButton("Play ${file.name}", symbol = R.drawable.sym_play_arrow) { open = true }
     var error by remember { mutableStateOf(false) }
     if (error) return Problem("This phone cannot play the file.")
     AndroidView(

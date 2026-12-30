@@ -144,7 +144,7 @@ fun FindScreen(b: Bridge, done: () -> Unit) {
                     supportingText = { Text(if (p == null) "A number from 1 to 65535" else "Usually ${Reach.DEFAULT_PORT}") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go), keyboardActions = KeyboardActions { if (ready) pair() },
                 )
-                MainButton("Pair", R.drawable.sym_link, enabled = ready, act = pair)
+                MainButton("Pair", symbol = R.drawable.sym_link, enabled = ready, act = pair)
             }
         }
         item {
@@ -172,7 +172,7 @@ private fun BluetoothSearch(b: Bridge, choose: (PairTarget.Bluetooth) -> Unit) {
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (it.values.all { ok -> ok }) search() else error = b.bluetooth.problem()
     }
-    SideButton("Search Bluetooth", R.drawable.sym_bluetooth, enabled = !busy) { if (b.bluetooth.permitted()) search() else ask.launch(b.bluetooth.permissions) }
+    SideButton("Search Bluetooth", symbol = R.drawable.sym_bluetooth, enabled = !busy) { if (b.bluetooth.permitted()) search() else ask.launch(b.bluetooth.permissions) }
     if (busy) Working("Searching for a few seconds")
     error?.let { Problem(it) }
     if (nearby?.isEmpty() == true) Hint("Nothing found.")
@@ -239,7 +239,7 @@ private fun PairScreen(b: Bridge, t: PairTarget, cancel: () -> Unit) {
                     keyboardActions = KeyboardActions { if (ready) b.pair(t, code) },
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    MainButton("Pair", R.drawable.sym_link, enabled = ready) { b.pair(t, code) }
+                    MainButton("Pair", symbol = R.drawable.sym_link, enabled = ready) { b.pair(t, code) }
                     TextButton(cancel) { Text("Cancel") }
                 }
                 if (busy) Working("Pairing")
@@ -271,8 +271,8 @@ fun DeviceScreen(b: Bridge, id: String, go: (String) -> Unit, back: () -> Unit) 
                     "Sending" to rate(peer.txBps), "Receiving" to rate(peer.rxBps), "Send queue" to percent(peer.queuePermille),
                 )
                 // Also while looking for the device: until then its sensors stay on.
-                if (online || peer?.state == LinkState.RECONNECTING) SideButton("Disconnect", R.drawable.sym_link_off, Modifier.fillMaxWidth()) { b.disconnect(id) }
-                else MainButton("Connect", R.drawable.sym_link, Modifier.fillMaxWidth(), enabled = peer?.state != LinkState.CONNECTING) { b.connect(id) }
+                if (online || peer?.state == LinkState.RECONNECTING) SideButton("Disconnect", Modifier.fillMaxWidth(), R.drawable.sym_link_off) { b.disconnect(id) }
+                else MainButton("Connect", Modifier.fillMaxWidth(), R.drawable.sym_link, enabled = peer?.state != LinkState.CONNECTING) { b.connect(id) }
             }
         }
         item {
@@ -337,7 +337,7 @@ fun DeviceScreen(b: Bridge, id: String, go: (String) -> Unit, back: () -> Unit) 
                 Hint("Automatic prefers Wi-Fi and falls back to Bluetooth. A running connection stays until the new one works.")
                 var addBluetooth by remember { mutableStateOf(false) }
                 if (addBluetooth) BluetoothSearch(b) { b.remember(id, it); addBluetooth = false; if (b.prefs.wanted(id)) b.connect(id) }
-                else SideButton(if (reach.bluetooth == null) "Add Bluetooth" else "Change Bluetooth", R.drawable.sym_bluetooth) { addBluetooth = true }
+                else SideButton(if (reach.bluetooth == null) "Add Bluetooth" else "Change Bluetooth", symbol = R.drawable.sym_bluetooth) { addBluetooth = true }
             }
         }
         item {

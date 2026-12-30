@@ -109,15 +109,15 @@ private fun Badge(@DrawableRes symbol: Int, active: Boolean) = Box(
     Modifier.size(40.dp).background(if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape), Alignment.Center,
 ) { Symbol(symbol, color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) }
 
-/** One row of a [Group]. [act] makes it something to tap; [below] has the full width. */
+/** One row of a [Group]. [touch] makes it something to tap; [below] has the full width. */
 @Composable
 fun Item(
-    title: String, detail: String? = null, @DrawableRes symbol: Int? = null, act: Modifier = Modifier, active: Boolean = false, danger: Boolean = false, enabled: Boolean = true,
+    title: String, detail: String? = null, @DrawableRes symbol: Int? = null, touch: Modifier.() -> Modifier = { this }, active: Boolean = false, danger: Boolean = false, enabled: Boolean = true,
     chip: (@Composable () -> Unit)? = null, below: (@Composable ColumnScope.() -> Unit)? = null, leading: (@Composable () -> Unit)? = null, trailing: (@Composable () -> Unit)? = null,
 ) = Surface(Modifier.fillMaxWidth(), rowShape, colors.card) {
     val fade = if (enabled) 1f else 0.38f
     Column {
-        Row(act.fillMaxWidth().heightIn(min = 64.dp).padding(16.dp, 12.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+        Row(Modifier.touch().fillMaxWidth().heightIn(min = 64.dp).padding(16.dp, 12.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
             leading?.invoke() ?: symbol?.let { Badge(it, active) }
             Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
                 Text(title, color = (if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface).copy(alpha = fade), style = MaterialTheme.typography.bodyLarge)
@@ -135,25 +135,25 @@ fun Item(
 fun LinkItem(
     title: String, detail: String? = null, @DrawableRes symbol: Int? = null, active: Boolean = false, chip: (@Composable () -> Unit)? = null,
     below: (@Composable ColumnScope.() -> Unit)? = null, open: () -> Unit,
-) = Item(title, detail, symbol, Modifier.clickable(role = Role.Button, onClick = open), active, chip = chip, below = below) {
+) = Item(title, detail, symbol, { clickable(role = Role.Button, onClick = open) }, active, chip = chip, below = below) {
     Symbol(R.drawable.sym_chevron_right, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** Does something at once. */
 @Composable
 fun ActionItem(title: String, detail: String? = null, @DrawableRes symbol: Int, danger: Boolean = false, enabled: Boolean = true, act: () -> Unit) =
-    Item(title, detail, symbol, Modifier.clickable(enabled, role = Role.Button, onClick = act), danger = danger, enabled = enabled)
+    Item(title, detail, symbol, { clickable(enabled, role = Role.Button, onClick = act) }, danger = danger, enabled = enabled)
 
 /** The whole row switches. With [open], only the switch does and the rest leads to details. */
 @Composable
 fun SwitchItem(
     title: String, detail: String? = null, @DrawableRes symbol: Int? = null, on: Boolean, enabled: Boolean = true, open: (() -> Unit)? = null,
     below: (@Composable ColumnScope.() -> Unit)? = null, change: (Boolean) -> Unit,
-) = if (open == null) Item(title, detail, symbol, Modifier.toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = change), on, enabled = enabled, below = below) { Switch(on, null, enabled = enabled) }
+) = if (open == null) Item(title, detail, symbol, { toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = change) }, on, enabled = enabled, below = below) { Switch(on, null, enabled = enabled) }
 else Surface(Modifier.fillMaxWidth(), rowShape, colors.card) {
     Column {
         Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { Item(title, detail, symbol, Modifier.clickable(onClickLabel = "Show details", role = Role.Button, onClick = open), on) }
+            Box(Modifier.weight(1f)) { Item(title, detail, symbol, { clickable(onClickLabel = "Show details", role = Role.Button, onClick = open) }, on) }
             VerticalDivider(Modifier.fillMaxHeight().padding(vertical = 16.dp))
             Switch(on, change, Modifier.padding(horizontal = 16.dp).semantics { contentDescription = title }, enabled = enabled)
         }
@@ -163,11 +163,11 @@ else Surface(Modifier.fillMaxWidth(), rowShape, colors.card) {
 
 @Composable
 fun CheckItem(title: String, on: Boolean, change: (Boolean) -> Unit) =
-    Item(title, act = Modifier.toggleable(on, role = Role.Checkbox, onValueChange = change), leading = { Checkbox(on, null) })
+    Item(title, touch = { toggleable(on, role = Role.Checkbox, onValueChange = change) }, leading = { Checkbox(on, null) })
 
 @Composable
 fun RadioItem(title: String, detail: String?, on: Boolean, choose: () -> Unit) =
-    Item(title, detail, act = Modifier.selectable(on, role = Role.RadioButton, onClick = choose), leading = { RadioButton(on, null) })
+    Item(title, detail, touch = { selectable(on, role = Role.RadioButton, onClick = choose) }, leading = { RadioButton(on, null) })
 
 /** A few short choices next to each other. */
 @Composable
@@ -251,13 +251,13 @@ private fun Inside(text: String, @DrawableRes symbol: Int?) {
 
 /** The one thing to do on a screen or card. */
 @Composable
-fun MainButton(text: String, @DrawableRes symbol: Int? = null, modifier: Modifier = Modifier, enabled: Boolean = true, stops: Boolean = false, act: () -> Unit) = Button(
+fun MainButton(text: String, modifier: Modifier = Modifier, @DrawableRes symbol: Int? = null, enabled: Boolean = true, stops: Boolean = false, act: () -> Unit) = Button(
     act, modifier.heightIn(min = 48.dp), enabled,
     colors = if (stops) ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError) else ButtonDefaults.buttonColors(),
 ) { Inside(text, symbol) }
 
 @Composable
-fun SideButton(text: String, @DrawableRes symbol: Int? = null, modifier: Modifier = Modifier, enabled: Boolean = true, act: () -> Unit) =
+fun SideButton(text: String, modifier: Modifier = Modifier, @DrawableRes symbol: Int? = null, enabled: Boolean = true, act: () -> Unit) =
     OutlinedButton(act, modifier.heightIn(min = 48.dp), enabled) { Inside(text, symbol) }
 
 @Composable

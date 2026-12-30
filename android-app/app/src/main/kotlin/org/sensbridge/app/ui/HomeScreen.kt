@@ -39,8 +39,8 @@ fun HomeScreen(b: Bridge, go: (String) -> Unit) {
         item {
             Section(null) {
                 RecordingState(s.recording, last)
-                if (s.recording?.state == RecordState.RECORDING) MainButton("Stop recording", R.drawable.sym_stop, Modifier.fillMaxWidth(), stops = true) { b.stopRecording() }
-                else MainButton("Start recording", R.drawable.sym_radio_button_checked, Modifier.fillMaxWidth(), enabled = s.recording?.state == RecordState.OFF, act = record)
+                if (s.recording?.state == RecordState.RECORDING) MainButton("Stop recording", Modifier.fillMaxWidth(), R.drawable.sym_stop, stops = true) { b.stopRecording() }
+                else MainButton("Start recording", Modifier.fillMaxWidth(), R.drawable.sym_radio_button_checked, enabled = s.recording.mayStart(), act = record)
             }
         }
         item {
@@ -54,7 +54,7 @@ fun HomeScreen(b: Bridge, go: (String) -> Unit) {
         }
         if (s.paired.isEmpty()) item {
             Empty(R.drawable.sym_developer_board, "Pair your first device", "Send this phone's sensors, sound and camera to a Raspberry Pi or Arduino UNO Q, and see its sensors here.") {
-                MainButton("Find a device", R.drawable.sym_search) { go("find") }
+                MainButton("Find a device", symbol = R.drawable.sym_search) { go("find") }
             }
         } else item {
             Group("Devices") {
@@ -63,7 +63,7 @@ fun HomeScreen(b: Bridge, go: (String) -> Unit) {
             }
         }
         if (running > 0 || s.camera != null || s.recording?.state == RecordState.RECORDING || s.peers.any { it.state != LinkState.DISCONNECTED && it.state != LinkState.FAILED }) item {
-            SideButton("Stop everything", R.drawable.sym_power_settings_new, Modifier.fillMaxWidth()) { askStop = true }
+            SideButton("Stop everything", Modifier.fillMaxWidth(), R.drawable.sym_power_settings_new) { askStop = true }
         }
     }
     if (askStop) Confirm("Stop everything?", "Switches off all sensors, microphones and the camera, and ends every connection. A running recording is finished and saved.", "Stop everything", { askStop = false }) { b.stopAll() }
@@ -84,6 +84,9 @@ fun DeviceItem(s: State, p: PairedDevice, open: () -> Unit) {
         below = if (problems.isEmpty()) null else { { problems.forEach { Problem(it) } } }, open = open,
     )
 }
+
+/** Also after a failed recording, whose error stays visible until then. */
+fun RecordingStatus?.mayStart() = this?.state == RecordState.OFF || this?.state == RecordState.FAILED
 
 /** State, time, storage and result; shown on the home and the recording page. */
 @Composable

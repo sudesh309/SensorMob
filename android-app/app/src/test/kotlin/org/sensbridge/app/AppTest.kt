@@ -193,6 +193,11 @@ class AppTest {
         tour("large")
     }
 
+    @Test @Config(sdk = [28]) fun everyScreenOpensOnTheOldestAndroid() = ActivityScenario.launch(MainActivity::class.java).use {
+        waitFor("state") { bridge.state.value.own != null }
+        tour("oldest")
+    }
+
     @Test @Config(qualifiers = "w891dp-h411dp-land-xxhdpi") fun everyScreenOpensSideways() = ActivityScenario.launch(MainActivity::class.java).use {
         waitFor("state") { bridge.state.value.own != null }
         tour("wide")
