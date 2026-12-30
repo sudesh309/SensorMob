@@ -9,7 +9,8 @@ UNO Q.** All readings were generated or came from the emulator.
 |---|---|---|
 | Host | `cargo test --workspace` | 147 passed |
 | Host | Kotlin bindings on the JVM with a real daemon | 3 passed |
-| Host | App tests (Robolectric) with the real core and a real daemon | 19 passed |
+| Host | App tests (Robolectric) with the real core and a real daemon | 29 passed |
+| Host | among them: every page light, dark, sideways, with the largest text and on Android 9; names and touch areas of everything that can be tapped; contrast of the 18 pairs of text and background colour in each theme | passed |
 | Host | generated tones from `sb-phone-sim` through the daemon to its sound socket | 440 and 880 Hz, each on its channel, no jump in the signal |
 | Host | version before sound against this one, both ways round | sensors work; the older side gets no sound and the reason is shown |
 | Host | Sketch with an imitated Arduino core, I2C and SPI chips | passed |
@@ -80,6 +81,12 @@ Measured on a PC with the line slowed down to 115200 baud, 6 inputs:
   17 s (emulator). Now the length of the sound agrees with the clock: 6.366 s of
   sound in 6.368 s, a third of it reported as lost, because the emulated
   processor is much too slow for 48 kHz.
+- The switch of a microphone or sensor that was only being sent to a board said
+  "off" while it ran (seen in pictures of the pages).
+- The first draft of the new design needed Android 10 and would have crashed on
+  Android 9 (Android lint).
+- In the bar of a running recording, *Stop recording* lay inside a larger area
+  that opened another page (app tests).
 - A status that was already outdated could replace a newer one for up to a second
   (emulator).
 

@@ -204,7 +204,7 @@ fun SessionScreen(b: Bridge, name: String, back: () -> Unit) {
                         withContext(Dispatchers.Main) { if (csv.isEmpty()) b.messages.tryEmit("This recording has no sensors.") else share(csv, "text/csv") }
                     }
                 }
-                if (x.streams.any { it.sound && it.records > 0u }) ActionItem("Share sound as WAV", "Plays everywhere", R.drawable.sym_graphic_eq, enabled = idle) {
+                if (x.streams.any { it.sound && it.records > 0u }) ActionItem("Share sound as WAV", "For any player", R.drawable.sym_graphic_eq, enabled = idle) {
                     work("Preparing the files") {
                         exports.deleteRecursively()
                         val wav = exportWav(name, null, exports.path)
@@ -213,7 +213,7 @@ fun SessionScreen(b: Bridge, name: String, back: () -> Unit) {
                         withContext(Dispatchers.Main) { share(wav.map { File(it.path) }, "audio/wav") }
                     }
                 }
-                if (x.streams.any { it.videoFiles.isNotEmpty() }) ActionItem("Share video as MP4", "Plays everywhere", R.drawable.sym_movie, enabled = idle) {
+                if (x.streams.any { it.videoFiles.isNotEmpty() }) ActionItem("Share video as MP4", "For any player", R.drawable.sym_movie, enabled = idle) {
                     work("Preparing the files") {
                         exports.deleteRecursively()
                         exports.mkdirs()

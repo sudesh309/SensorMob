@@ -2,12 +2,11 @@ package org.sensbridge.app
 
 import android.graphics.Bitmap
 import android.util.Log
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.accessibility.disableAccessibilityChecks
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -17,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
+import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.apps.common.testing.accessibility.framework.AccessibilityCheckResult.AccessibilityCheckResultType
 import com.google.android.apps.common.testing.accessibility.framework.integrations.espresso.AccessibilityValidator
 import org.junit.Assert.assertEquals
@@ -24,8 +24,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import java.util.Locale
 
-/** Google's accessibility checks on every page, with real rendering. Pictures go to the app's cache. */
+/** Google's accessibility checks on every page, with real rendering. Faults go to the log at once, pictures to the app's cache. */
 class ScreensTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
     private val bridge get() = (ui.activity.application as App).bridge
@@ -40,12 +41,20 @@ class ScreensTest {
         ui.waitForIdle()
     }
 
+    private val validator = AccessibilityValidator().setRunChecksFromRootView(true).setCaptureScreenshots(true).setThrowExceptionFor(null).addCheckListener { _, results ->
+        checked++
+        results.filter { it.type == AccessibilityCheckResultType.ERROR || it.type == AccessibilityCheckResultType.WARNING }
+            .map { "$page: ${it.type} ${it.sourceCheckClass.simpleName}: ${it.getMessage(Locale.ENGLISH)} [${it.element?.text ?: it.element?.contentDescription ?: it.element?.className} ${it.element?.boundsInScreen}]" }
+            .forEach { if (faults.add(it)) Log.w("Accessibility", it) }
+    }
+
     private fun check(name: String) {
         page = name
-        val root = ui.onAllNodes(isRoot()).onLast()
-        root.tryPerformAccessibilityChecks()
+        ui.enableAccessibilityChecks(validator)
+        ui.onAllNodes(isRoot()).onLast().tryPerformAccessibilityChecks()
+        ui.disableAccessibilityChecks() // else every tap checks the whole page again
         val dir = File(ui.activity.cacheDir, "pages").apply { mkdirs() }
-        File(dir, "$name.png").outputStream().use { root.captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+        File(dir, "$name.png").outputStream().use { InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()?.compress(Bitmap.CompressFormat.PNG, 100, it) } // none on images made for automated tests
     }
 
     private fun back() { ui.onNodeWithContentDescription("Back").performClick(); ui.waitForIdle() }
@@ -53,13 +62,6 @@ class ScreensTest {
     private fun root(tab: String) { tap(tab); if (ui.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isNotEmpty()) tap(tab) }
 
     @Test fun everyPageIsAccessible() {
-        ui.enableAccessibilityChecks(
-            AccessibilityValidator().setRunChecksFromRootView(true).setCaptureScreenshots(true).setThrowExceptionFor(null).addCheckListener { _, results ->
-                checked++
-                results.filter { it.type == AccessibilityCheckResultType.ERROR || it.type == AccessibilityCheckResultType.WARNING }
-                    .forEach { faults += "$page: ${it.type} ${it.sourceCheckClass.simpleName}: ${it.getMessage(java.util.Locale.ENGLISH)} [${it.element?.text ?: it.element?.contentDescription ?: it.element?.className} ${it.element?.boundsInScreen}]" }
-            },
-        )
         ui.waitUntil(120_000) { bridge.state.value.own != null }
         for (look in listOf(Appearance.LIGHT, Appearance.DARK)) {
             bridge.prefs.setAppearance(look)
@@ -75,8 +77,7 @@ class ScreensTest {
             root("Settings"); check("$l-settings"); tap("Security and pairing"); check("$l-security"); back(); tap("Diagnostics"); check("$l-diagnostics")
         }
         bridge.prefs.setAppearance(Appearance.SYSTEM)
-        faults.forEach { Log.w("Accessibility", it) }
-        assertTrue("the checks did not run", checked >= 20)
+        assertTrue("the checks did not run", checked >= 22)
         assertEquals(faults.joinToString("\n"), 0, faults.size)
     }
 }
