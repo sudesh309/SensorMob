@@ -17,6 +17,7 @@ UNO Q.** All readings were generated or came from the emulator.
 | ARM code under QEMU | core, protocol, recorder, drivers | 131 passed |
 | Android 14 emulator | Keystore, sensor, camera to MP4, daemon both ways | 4 passed |
 | Android 14 emulator | its microphone at 8 and 48 kHz: recorded, checked, exported; microphones blocked in Android | 2 passed |
+| Android 14 emulator | by hand: switch a microphone on, answer Android's questions, send the app to the background | records 16 kHz stereo, not silenced, also in the background |
 | Android 14 emulator | release build with code shrinking: start, sensor page, switch a sensor on | works |
 | Android 14 emulator | published APK (build 7): install, start, pair with a real daemon by code, connect | works |
 | Android 14 emulator | update signed with the same key | pairing and identity kept, reconnects by itself |
