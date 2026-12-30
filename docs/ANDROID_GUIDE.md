@@ -100,6 +100,9 @@ is excluded from backups, so a new phone must be paired again.
 
 Both open every page. On the PC they are also opened with the largest text and
 sideways, and checked for names and for touch areas that overlap; `LogicTest`
-checks the contrast of all colours. Google's own accessibility checks do nothing
-on a PC, so `ScreensTest` runs them in the emulator. `-Pshots=DIR` saves pictures
-of the pages.
+checks the contrast of the text colours. `-Pshots=DIR` saves pictures of the pages.
+
+Google's own accessibility checks do nothing on a PC, so `ScreensTest` runs them on
+every page in the emulator. Faults go to the log (`adb logcat -s Accessibility`),
+pictures to `cache/pages` of the app. Emulator images for automated tests (`atd`)
+draw nothing: use a normal image, or contrast is not checked and pictures are empty.
