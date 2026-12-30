@@ -217,7 +217,7 @@ fun LiveScreen(b: Bridge, go: (String) -> Unit) {
         if (own.isEmpty() && remote.isEmpty()) item {
             Empty(R.drawable.sym_show_chart, "Nothing is running", "Switch on a sensor of this phone or of a connected device to see its readings here.") {
                 MainButton("Sensors and microphones", symbol = R.drawable.sym_sensors) { go("sensors") }
-                SideButton("Devices", symbol = R.drawable.sym_developer_board) { go("devices") }
+                SideButton("Choose a device", symbol = R.drawable.sym_developer_board) { go("devices") }
             }
         } else item { Hint("Touch a chart to read a value.", Modifier.padding(horizontal = 16.dp)) }
         items(own, { "own-${it.id}" }) { x -> Card(x, "This phone", LiveValues.OWN, streamOfSensor(x.id), null) }

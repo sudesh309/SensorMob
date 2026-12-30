@@ -1,5 +1,6 @@
 package org.sensbridge.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -218,6 +219,7 @@ private fun PairScreen(b: Bridge, t: PairTarget, cancel: () -> Unit) {
     var code by remember { mutableStateOf("") }
     val busy by b.pairing.collectAsStateWithLifecycle()
     val ready = code.length == CODE_LENGTH && !busy
+    BackHandler(onBack = cancel) // to the devices found, not out of the search
     Page {
         item {
             Section("Pair with ${t.name}") {

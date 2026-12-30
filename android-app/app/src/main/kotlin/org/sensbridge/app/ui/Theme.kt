@@ -34,7 +34,7 @@ internal val lightScheme = lightColorScheme(
     onTertiaryContainer = Color(0xFF00504B), background = Color(0xFFF9F9FE), onBackground = Color(0xFF1A1C1F), surface = Color(0xFFF9F9FE),
     onSurface = Color(0xFF1A1C1F), surfaceVariant = Color(0xFFE0E2EC), onSurfaceVariant = Color(0xFF43474E), surfaceTint = Color(0xFF1B5EAC),
     inverseSurface = Color(0xFF2F3034), inverseOnSurface = Color(0xFFF1F0F5), error = Color(0xFFBA1A1A), onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF93000A), outline = Color(0xFF74777F), outlineVariant = Color(0xFFC4C6CF),
+    errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF93000A), outline = Color(0xFF6F727A), outlineVariant = Color(0xFFC4C6CF), // outline: a little darker than generated, 4.8 instead of 4.48 on white
     scrim = Color(0xFF000000), surfaceBright = Color(0xFFF9F9FE), surfaceDim = Color(0xFFDAD9DF), surfaceContainer = Color(0xFFEEEDF3),
     surfaceContainerHigh = Color(0xFFE8E8ED), surfaceContainerHighest = Color(0xFFE2E2E7), surfaceContainerLow = Color(0xFFF3F3F8), surfaceContainerLowest = Color(0xFFFFFFFF),
 )

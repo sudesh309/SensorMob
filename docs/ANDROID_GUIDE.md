@@ -98,9 +98,11 @@ is excluded from backups, so a new phone must be paired again.
 `src/test` runs on a PC with the real core and a real daemon process.
 `src/androidTest` needs an emulator or phone.
 
-Both open every page. On the PC they are also opened with the largest text and
-sideways, and checked for names and for touch areas that overlap; `LogicTest`
-checks the contrast of the text colours. `-Pshots=DIR` saves pictures of the pages.
+Both open every page. On the PC they are also opened with the largest text,
+sideways and on Android 9, and checked for names and for touch areas that overlap;
+`LogicTest` checks the contrast of the text colours. Every test class runs in a
+process of its own: the versions of Android would otherwise share one Rust core.
+`-Pshots=DIR` saves pictures of the pages.
 
 Google's own accessibility checks do nothing on a PC, so `ScreensTest` runs them on
 every page in the emulator. Faults go to the log (`adb logcat -s Accessibility`),

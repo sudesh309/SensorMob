@@ -67,7 +67,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.sensbridge.app.R
 
-private val groupShape = RoundedCornerShape(20.dp)
+internal val groupShape = RoundedCornerShape(20.dp)
 private val rowShape = RoundedCornerShape(4.dp)
 
 /** Decorative unless [says] names it. */

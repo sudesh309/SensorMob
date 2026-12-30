@@ -1,5 +1,6 @@
 package org.sensbridge.app.ui
 
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -120,6 +121,7 @@ fun SensBridgeApp(bridge: Bridge) {
     SensBridgeTheme(appearance) {
         val nav = rememberNavController()
         val snack = remember { SnackbarHostState() }
+        val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher // the arrow does what Android's own "back" does
         val entry = nav.currentBackStackEntryAsState().value
         val route = entry?.destination?.route
         val s by bridge.state.collectAsStateWithLifecycle()
@@ -146,7 +148,7 @@ fun SensBridgeApp(bridge: Bridge) {
                     topBar = {
                         TopAppBar(
                             title = { Text(title(entry, s), Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(12.sp, titleStyle.fontSize), style = titleStyle) },
-                            navigationIcon = { if (route != null && route != tab) IconButton({ nav.popBackStack() }) { Symbol(R.drawable.sym_arrow_back, says = "Back") } },
+                            navigationIcon = { if (route != null && route != tab) IconButton({ back?.onBackPressed() }) { Symbol(R.drawable.sym_arrow_back, says = "Back") } },
                             colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.page, scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer),
                             windowInsets = if (wide) WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End) else TopAppBarDefaults.windowInsets,
                             scrollBehavior = scroll,

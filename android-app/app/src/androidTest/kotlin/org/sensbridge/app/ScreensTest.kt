@@ -18,7 +18,9 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.apps.common.testing.accessibility.framework.AccessibilityCheckResult.AccessibilityCheckResultType
+import com.google.android.apps.common.testing.accessibility.framework.checks.TextContrastCheck
 import com.google.android.apps.common.testing.accessibility.framework.integrations.espresso.AccessibilityValidator
+import com.google.android.apps.common.testing.accessibility.framework.uielement.ViewHierarchyElement
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -41,9 +43,13 @@ class ScreensTest {
         ui.waitForIdle()
     }
 
+    private fun switchedOff(e: ViewHierarchyElement?): Boolean = e != null && (e.isEnabled == false || switchedOff(e.parentView))
+
     private val validator = AccessibilityValidator().setRunChecksFromRootView(true).setCaptureScreenshots(true).setThrowExceptionFor(null).addCheckListener { _, results ->
         checked++
         results.filter { it.type == AccessibilityCheckResultType.ERROR || it.type == AccessibilityCheckResultType.WARNING }
+            // WCAG asks no contrast of what is switched off; the label itself does not know that its button is.
+            .filterNot { r -> r.sourceCheckClass == TextContrastCheck::class.java && switchedOff(r.element) }
             .map { "$page: ${it.type} ${it.sourceCheckClass.simpleName}: ${it.getMessage(Locale.ENGLISH)} [${it.element?.text ?: it.element?.contentDescription ?: it.element?.className} ${it.element?.boundsInScreen}]" }
             .forEach { if (faults.add(it)) Log.w("Accessibility", it) }
     }

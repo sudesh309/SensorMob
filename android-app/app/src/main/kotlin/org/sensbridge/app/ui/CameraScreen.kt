@@ -26,7 +26,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -37,6 +42,16 @@ import org.sensbridge.app.Bridge
 import org.sensbridge.app.R
 import org.sensbridge.app.device.pickSize
 import org.sensbridge.core.streamOfCamera
+
+/** Android does not clip a camera picture to a shape, so its corners are painted over with the colour around it. */
+private fun Modifier.corners(around: Color) = drawWithCache {
+    val outside = Path().apply {
+        fillType = PathFillType.EvenOdd
+        addRect(size.toRect())
+        addOutline(groupShape.createOutline(size, layoutDirection, this@drawWithCache))
+    }
+    onDrawWithContent { drawContent(); drawPath(outside, around) }
+}
 
 @Composable
 fun CameraScreen(b: Bridge) {
@@ -70,7 +85,7 @@ fun CameraScreen(b: Bridge) {
 
     Page {
         item {
-            Box(Modifier.fillMaxWidth().background(Color.Black), Alignment.Center) {
+            Box(Modifier.fillMaxWidth().corners(colors.page).background(Color.Black), Alignment.Center) {
                 AndroidView(
                     factory = { c ->
                         SurfaceView(c).apply {

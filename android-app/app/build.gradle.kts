@@ -58,6 +58,7 @@ android {
             // Android's cleaner uses a class that desktop Java keeps to itself.
             it.jvmArgs("--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED")
             it.maxHeapSize = "3g"
+            it.setForkEvery(1) // see OldestAndroidTest
         }
     }
     lint {
