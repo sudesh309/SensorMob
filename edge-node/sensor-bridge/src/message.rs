@@ -96,6 +96,10 @@ pub enum ServerMessage {
 
 /// Kind from its snake_case name.
 pub fn parse_kind(s: &str) -> SensorKind {
+    if s == "microphone" {
+        // That kind means sound. Programs deliver single readings, e.g. a level.
+        return SensorKind::Other(s.to_owned());
+    }
     // The enum's own serde names are CamelCase; producers use snake_case.
     let camel: String = s
         .split('_')
@@ -157,6 +161,7 @@ pub(crate) fn convert(ty: DataType, channels: usize, v: &[serde_json::Number]) -
         ),
         DataType::F64 => SampleValues::F64(v.iter().map(float).collect::<Result<_, _>>()?),
         DataType::F32 => SampleValues::F32(v.iter().map(|n| float(n).map(|f| f as f32)).collect::<Result<_, _>>()?),
+        DataType::I16 => return Err("sound cannot be sent as single values".into()),
     })
 }
 
@@ -168,6 +173,7 @@ mod tests {
         assert_eq!(parse_kind("temperature"), SensorKind::Temperature);
         assert_eq!(parse_kind("fan_speed"), SensorKind::FanSpeed);
         assert_eq!(parse_kind("co2"), SensorKind::Other("co2".into()));
+        assert_eq!(parse_kind("microphone"), SensorKind::Other("microphone".into()));
         assert_eq!(parse_kind("é_x"), SensorKind::Other("é_x".into()));
         let n: Vec<serde_json::Number> = serde_json::from_str("[9007199254740993]").unwrap();
         assert_eq!(convert(DataType::I64, 1, &n).unwrap(), SampleValues::I64(vec![9007199254740993]));

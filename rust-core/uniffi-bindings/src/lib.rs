@@ -356,6 +356,22 @@ impl SensBridge {
     pub fn publish_f64(&self, sensor: u32, timestamp_ns: u64, accuracy: i8, values: Vec<f64>) -> Res<()> {
         Ok(self.node.publish(SensorId(sensor), timestamp_ns, accuracy, SampleValues::F64(values))?)
     }
+    /// Sound of a microphone: 16-bit little-endian, channels interleaved.
+    /// `timestamp_ns` belongs to the first frame, `first_frame` is its position
+    /// since the microphone started; 0 begins a new take. Skip positions for
+    /// sound that was lost, so that the gap stays visible.
+    pub fn publish_sound(&self, sensor: u32, timestamp_ns: u64, first_frame: u64, rate_hz: u32, channels: u8, pcm: Vec<u8>) -> Res<()> {
+        let (values, odd) = pcm.as_chunks::<2>();
+        if !odd.is_empty() {
+            return Err(invalid("sound has an odd number of bytes"));
+        }
+        let values = values.iter().map(|b| i16::from_le_bytes(*b)).collect();
+        Ok(self.node.publish_sound(SensorId(sensor), timestamp_ns, first_frame, rate_hz, channels, values)?)
+    }
+    /// For what was unplugged. A sensor that is only off stays listed.
+    pub fn remove_sensor(&self, sensor: u32) -> Res<()> {
+        Ok(self.node.remove_sensor(SensorId(sensor))?)
+    }
     pub fn put_camera(&self, camera: CameraInfo) -> Res<()> {
         Ok(self.node.upsert_camera(camera.into())?)
     }
@@ -468,7 +484,15 @@ impl SensBridge {
         let v = rec::export_csv(self.node.recorder().root(), &session, &PathBuf::from(out_dir))?;
         Ok(v.iter().map(|p| p.to_string_lossy().into_owned()).collect())
     }
-    /// About `max_points` samples of a recorded sensor, for a chart.
+    /// One WAV file per start of a microphone, of one stream or of all.
+    pub fn export_wav(&self, session: String, stream: Option<StreamRef>, out_dir: String) -> Res<Vec<WavFile>> {
+        let only = stream.as_ref().map(key).transpose()?;
+        let v = rec::export_wav(self.node.recorder().root(), &session, only, &PathBuf::from(out_dir))?;
+        let one = |f: &rec::WavFile| WavFile { path: f.path.to_string_lossy().into_owned(), key: f.stream.into(), filled_frames: f.filled_frames, frames: f.frames, rate_hz: f.rate_hz };
+        Ok(v.iter().map(one).collect())
+    }
+    /// About `max_points` samples of a recorded sensor, for a chart. For a
+    /// microphone: its level per channel in dB relative to full scale.
     pub fn load_series(&self, session: String, stream: StreamRef, max_points: u32) -> Res<SampleBlock> {
         let v = rec::load_series(self.node.recorder().root(), &session, key(&stream)?, max_points.clamp(1, 100_000) as usize)?;
         Ok(SampleBlock::new(&v))

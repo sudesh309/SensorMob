@@ -4,8 +4,8 @@ No independent review, certification or formal verification has taken place.
 
 ## What is protected
 
-Sensor data, camera pictures and location; control over sensors, cameras and
-recording; the identity of paired devices.
+Sensor data, sound, camera pictures and location; control over sensors,
+microphones, cameras and recording; the identity of paired devices.
 
 ## Trust boundaries
 
@@ -14,7 +14,7 @@ recording; the identity of paired devices.
 | Network and radio, including Bluetooth and discovery answers | no |
 | Peer before the handshake | no |
 | Paired peer | for what its permissions allow; its messages are still validated |
-| Local programs on the bridge socket | members of group `sensbridge` |
+| Local programs on the bridge, video and sound sockets | members of group `sensbridge` |
 | Admin socket | user `sensbridge` and root |
 | Microcontroller and `arduino-router` | yes, on the same board; malformed frames are tolerated |
 | Operating systems, key storage | yes |
@@ -36,7 +36,8 @@ shell. Both devices have a good random generator. Nobody else has root on them.
 | Downgrade | version negotiation is part of the handshake hash |
 | Flooding | limits on connection attempts per address, on parallel handshakes, sizes, queues and clients |
 | Amplification through discovery | answers are never larger than queries |
-| Paired board misusing the phone | boards cannot switch on phone sensors, the camera or recording |
+| Paired board misusing the phone | boards cannot switch on phone sensors, microphones, the camera or recording |
+| Microphone stays on unnoticed | it runs only for a switch that the user set; the notification names it, *Stop everything* and *Disconnect* end it, and nothing resumes it after a start of the app |
 | Hostile names and descriptions | length and character checks; file names are cleaned; CSV cells cannot become formulas |
 | Secrets in logs | codes and keys have no printable form; payloads are never logged |
 

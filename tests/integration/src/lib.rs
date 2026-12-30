@@ -118,6 +118,23 @@ impl Phone {
         self.node.peers().iter().any(|p| p.device == d && p.state == ConnectionState::Connected)
     }
 
+    /// Sensor 2, stereo.
+    pub fn add_microphone(&self) -> Result<(), CoreError> {
+        let s = self.node.device_info().sensors.into_iter().find(|s| s.sensor_id == SensorId(1)).ok_or(CoreError::Invalid("no template"))?;
+        self.node.upsert_sensor(SensorDescriptor {
+            sensor_id: SensorId(2),
+            kind: SensorKind::Microphone,
+            name: "Simulated microphone".into(),
+            unit: String::new(),
+            data_type: DataType::I16,
+            channels: ["left", "right"].map(String::from).to_vec(),
+            rates: RateSupport { discrete_hz: vec![16_000.0, 48_000.0], ..Default::default() },
+            current_rate_hz: None,
+            availability: Availability::Available,
+            ..s
+        })
+    }
+
     /// Camera stand-in. `data` passed to [`Node::publish_frame`] is up to the caller.
     pub fn add_camera(&self) -> Result<(), CoreError> {
         self.node.upsert_camera(CameraDescriptor {

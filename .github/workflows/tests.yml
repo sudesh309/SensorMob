@@ -102,5 +102,14 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK" >>"$GITHUB_ENV"
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK" >/dev/null
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - name: Keep downloaded libraries for the next run
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: # Maven Central refuses clients that download everything again and again
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+            ~/.m2/repository/org/robolectric
+          key: gradle-tests-${{ hashFiles('android-app/**/*.gradle.kts', 'android-app/gradle/wrapper/gradle-wrapper.properties', 'tests/kotlin-bindings/*.gradle.kts') }}
+          restore-keys: gradle-
       - run: scripts/build-android.sh assembleDebug assembleRelease assembleDebugAndroidTest testDebugUnitTest lintDebug
       - run: GRADLE=$PWD/android-app/gradlew scripts/test-kotlin-bindings.sh

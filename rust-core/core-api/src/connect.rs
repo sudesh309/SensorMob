@@ -74,7 +74,7 @@ pub(crate) fn pair(inner: &Inner, mut link: Link, code: PairingCode) -> Result<D
 /// Open an authenticated session to an already paired device.
 pub(crate) fn open(inner: &Inner, mut link: Link, peer: DeviceId) -> Result<Ready, CoreError> {
     let key = lock(&inner.trust).get(&peer).map(|p| p.public_key).ok_or(CoreError::NotPaired(peer))?;
-    let r = initiate(inner, &mut link, Initiator::session(key, &inner.name()));
+    let r = initiate(inner, &mut link, Initiator::session(key, &inner.name()).limit_version(inner.tuning.max_protocol));
     let est = r.inspect_err(|_| link.closer.close())?;
     Ok(Session::new(est, link, true))
 }

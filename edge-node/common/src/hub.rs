@@ -1,6 +1,6 @@
 use crate::guard;
-use crate::video::VideoOut;
-use sb_core::{now_ns, Event, IncomingFrame, Node, NodeHandler};
+use crate::media::MediaOut;
+use sb_core::{now_ns, Event, IncomingFrame, IncomingSound, Node, NodeHandler};
 use sb_protocol::*;
 use sb_sensor_bridge::{BridgeHost, BridgeServer, RateControl, Status};
 use std::collections::{BTreeMap, HashMap};
@@ -21,7 +21,7 @@ pub struct SensorHub {
     entries: Mutex<HashMap<SensorId, Entry>>,
     generation: std::sync::atomic::AtomicU64,
     bridge: Mutex<Option<BridgeServer>>,
-    video: Option<VideoOut>,
+    media: Option<MediaOut>,
 }
 
 /// Handle a source uses to publish. Dropping it does not remove the sensor.
@@ -32,16 +32,16 @@ pub struct SensorHandle {
 }
 
 impl SensorHub {
-    /// `state_dir` keeps the key-to-id map; `video_dir` receives one socket per
-    /// incoming camera stream.
-    pub fn new(state_dir: &Path, video_dir: Option<PathBuf>) -> std::io::Result<Arc<Self>> {
+    /// `state_dir` keeps the key-to-id map; `media_dir` receives one socket per
+    /// incoming camera or microphone.
+    pub fn new(state_dir: &Path, media_dir: Option<PathBuf>) -> std::io::Result<Arc<Self>> {
         Ok(Arc::new(Self {
             node: OnceLock::new(),
             ids: Mutex::new(IdMap::open(state_dir.join("sensor_ids.json"))?),
             entries: Mutex::default(),
             generation: Default::default(),
             bridge: Mutex::new(None),
-            video: video_dir.map(VideoOut::new),
+            media: media_dir.map(MediaOut::new),
         }))
     }
 
@@ -91,8 +91,8 @@ impl NodeHandler for SensorHub {
             Event::Paired { device, .. } => log::info!("paired with {}", device.short()),
             Event::PairingFailed { attempts_left } => log::warn!("pairing attempt failed, {attempts_left} left"),
             Event::StreamClosed { device, stream, .. } => {
-                if let Some(v) = &self.video {
-                    v.close(*device, *stream);
+                if let Some(m) = &self.media {
+                    m.close(*device, *stream);
                 }
             }
             _ => log::debug!("{e:?}"),
@@ -104,8 +104,13 @@ impl NodeHandler for SensorHub {
         }
     }
     fn on_frame(&self, f: IncomingFrame<'_>) {
-        if let Some(v) = &self.video {
-            v.frame(f.from, f.stream, f.keyframe, &f.frame.data);
+        if let Some(m) = &self.media {
+            m.frame(f.from, f.stream, f.keyframe, &f.frame.data);
+        }
+    }
+    fn on_sound(&self, s: IncomingSound<'_>) {
+        if let Some(m) = self.media.as_ref().filter(|_| !s.late) {
+            m.sound(s.from, s.stream, s.block);
         }
     }
     fn set_sensor_demand(&self, sensor: SensorId, rate: Option<f64>) -> Result<f64, String> {

@@ -19,6 +19,8 @@ pub struct Log {
     pub events: Mutex<Vec<Event>>,
     pub samples: Mutex<HashMap<(DeviceId, StreamId), Vec<Sample>>>,
     pub frames: Mutex<Vec<(u64, u64, bool, bool, Vec<u8>)>>,
+    /// Sequence, time, late, block.
+    pub sound: Mutex<Vec<(u64, u64, bool, SoundBlock)>>,
     pub demand: Mutex<HashMap<SensorId, Option<f64>>>,
     pub demand_changes: Mutex<Vec<(SensorId, Option<f64>)>>,
     pub refuse_demand: AtomicBool,
@@ -33,6 +35,9 @@ impl NodeHandler for Log {
     }
     fn on_frame(&self, f: IncomingFrame<'_>) {
         self.frames.lock().unwrap().push((f.sequence, f.timestamp_ns, f.keyframe, f.discontinuity, f.frame.data.clone()));
+    }
+    fn on_sound(&self, s: IncomingSound<'_>) {
+        self.sound.lock().unwrap().push((s.sequence, s.timestamp_ns, s.late, s.block.clone()));
     }
     fn set_sensor_demand(&self, s: SensorId, r: Option<f64>) -> Result<f64, String> {
         if self.refuse_demand.load(Ordering::Relaxed) {
@@ -238,6 +243,18 @@ pub fn sensor(id: u32) -> SensorDescriptor {
         availability: Availability::Available,
         error: None,
         simulated: true,
+    }
+}
+
+pub fn microphone(id: u32) -> SensorDescriptor {
+    SensorDescriptor {
+        kind: SensorKind::Microphone,
+        name: format!("sim microphone {id}"),
+        unit: String::new(),
+        data_type: DataType::I16,
+        channels: vec!["left".into(), "right".into()],
+        rates: RateSupport { discrete_hz: vec![16_000.0, 48_000.0], ..Default::default() },
+        ..sensor(id)
     }
 }
 

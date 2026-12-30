@@ -80,7 +80,7 @@ fun SecurityScreen(b: Bridge) {
         item {
             Section("How connections are protected") {
                 Text("Pairing uses a one-time code and stores the other side's key. Afterwards only that device is accepted, and everything sent is encrypted, over Wi-Fi and Bluetooth.")
-                Text("Devices cannot switch on this phone's sensors, camera or recording.")
+                Text("Devices cannot switch on this phone's sensors, microphones, camera or recording.")
                 Text("Recordings on this phone are protected by Android's storage encryption, not separately by this app.")
             }
         }

@@ -1,7 +1,8 @@
-# Network protocol, version 1
+# Network protocol, version 2
 
 Between a phone and a board. Everything is little-endian. The byte layout is
 pinned by `tests/protocol/vectors.json`, which the tests of `sb-protocol` check.
+Version 2 adds sound; everything else is as in version 1.
 
 ## Layers
 
@@ -61,8 +62,8 @@ datagram channel a 1024-entry window rejects repeats.
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | 1 | version (1) |
-| 1 | 1 | type: 1 control, 2 sensor batch, 3 video |
+| 0 | 1 | version that both sides agreed on |
+| 1 | 1 | type: 1 control, 2 sensor batch, 3 video, 4 sound (from version 2) |
 | 2 | 2 | flags: 1 fragment, 2 keyframe, 4 codec configuration, 8 simulated |
 | 4 | 4 | payload length |
 | 8 | 16 | device id of the data source |
@@ -101,6 +102,21 @@ count * { u32 ns_since_first  i8 accuracy  channels * value }
 
 Accuracy is -1..3 as on Android, or -128 when the source reports none.
 
+**Sound** — of a microphone; the same bytes are stored in recordings:
+
+```
+u8 format=1  u8 encoding (0 = signed 16-bit PCM)  u8 channels (1..8)  u8 0
+u32 rate_hz  u32 take  u64 first_frame  frames * channels * i16
+```
+
+One message is one block, usually 20 ms, and has one sequence number. The time in
+the header belongs to its first frame. `take` counts the starts of the
+microphone. `first_frame` is the position since then and includes sound that was
+lost before it could be sent, so that every gap has a known length.
+
+A microphone is described like a sensor of kind `Microphone` with data type
+`I16` and is started, stopped and sent like one. It has no sensor batches.
+
 **Video** — `u8 format=1  u8 codec  u16 rotation  u64 frame_index  data`; data
 is one H.264 access unit in Annex B form. Keyframes start with SPS and PPS.
 
@@ -115,6 +131,7 @@ message header with the fragment flag and starts with
 | Control | link |
 | Sensors, *reliable* (default) | link |
 | Sensors, *low latency* | UDP if confirmed, else link |
+| Sound | as sensors, but behind them; refused on Bluetooth LE |
 | Video | UDP if confirmed, else TCP; refused on Bluetooth |
 
 A UDP path counts only after authenticated datagrams arrived. If it goes silent,
@@ -123,4 +140,6 @@ media returns to TCP. UDP works over IPv4 only; IPv6 connections use TCP.
 ## Compatibility
 
 The peers pick the highest version both support, or refuse to connect. A change
-to any layout above needs a new version number.
+to any layout above needs a new version number. In a session of version 1 the
+phone does not mention its microphones, because the other side could not read
+the description.

@@ -94,6 +94,45 @@ fn records_locally_without_any_device_and_only_on_request() {
 }
 
 #[test]
+fn records_sound_and_exports_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (cb, b) = app(dir.path());
+    let mic = SensorInfo {
+        id: 0x7e0f_0001,
+        kind: SensorType::Microphone,
+        unit: String::new(),
+        value_type: ValueType::I16,
+        channels: vec!["left".into(), "right".into()],
+        min_rate_hz: Some(16_000.0),
+        max_rate_hz: Some(48_000.0),
+        discrete_rates_hz: vec![16_000.0, 48_000.0],
+        ..sensor()
+    };
+    b.put_sensor(mic.clone()).unwrap();
+    b.enable_sensor(mic.id, Some(16_000.0)).unwrap();
+    let name = b.start_recording(RecordMode::Full, vec![], vec![]).unwrap();
+    // Half of full scale on the left, silence on the right; block 5 is lost.
+    let pcm: Vec<u8> = (0..320).flat_map(|_| [0, 0x40, 0, 0]).collect();
+    for n in (0..10).filter(|n| *n != 5) {
+        b.publish_sound(mic.id, n * 20_000_000, n * 320, 16_000, 2, pcm.clone()).unwrap();
+    }
+    assert!(b.publish_sound(mic.id, 0, 9999, 16_000, 2, vec![0; 3]).is_err());
+    b.stop_recording().unwrap();
+    assert!(b.wait_recording_finished(10_000));
+    let s = b.recordings().unwrap().remove(0).streams.remove(0);
+    assert_eq!((s.sound, s.records, s.dropped), (true, 9, 0));
+    let level = b.load_series(name.clone(), s.key.clone(), 100).unwrap();
+    assert!((level.values[0] + 6.02).abs() < 0.01 && level.values[1] == -120.0, "{:?}", &level.values[..2]);
+    let wav = b.export_wav(name, Some(s.key), dir.path().join("out").to_string_lossy().into()).unwrap();
+    assert_eq!((wav.len(), wav[0].frames, wav[0].filled_frames), (1, 3200, 320));
+    let file = std::fs::read(&wav[0].path).unwrap();
+    assert!(file.len() == 44 + 3200 * 4 && file[44..44 + 1280] == pcm && file[44 + 6400..44 + 7680].iter().all(|b| *b == 0));
+    b.remove_sensor(mic.id).unwrap();
+    assert_eq!(cb.demand.lock().unwrap().last(), Some(&(mic.id, None)), "an unplugged microphone is released");
+    b.shutdown();
+}
+
+#[test]
 fn mistakes_are_reported_not_fatal() {
     let dir = tempfile::tempdir().unwrap();
     let (_, b) = app(dir.path());

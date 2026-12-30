@@ -61,7 +61,8 @@ The tests in the emulator and on hardware do not run there.
 
 | When | Result |
 |---|---|
-| every change of `main`, or *Actions*, *Android APK*, *Run workflow* | `SensBridge.apk` under *Releases* |
+| every change of `main`, or *Actions*, *Android APK*, *Run workflow* | a new release with `SensBridge.apk` |
+| a release that you publish by hand | `SensBridge.apk` is added to it after about 10 minutes |
 | every pull request | a test APK on the page of the run, for 30 days |
 
 Test APKs, and releases without a signing key, are signed with a throwaway key.

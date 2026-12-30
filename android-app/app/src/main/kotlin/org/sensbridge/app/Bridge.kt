@@ -21,10 +21,13 @@ import kotlinx.coroutines.launch
 import org.sensbridge.app.device.Bluetooth
 import org.sensbridge.app.device.CameraChoice
 import org.sensbridge.app.device.CameraStreamer
+import org.sensbridge.app.device.MicrophoneSink
+import org.sensbridge.app.device.Microphones
 import org.sensbridge.app.device.PhoneSensors
 import org.sensbridge.app.device.SensorSink
 import org.sensbridge.app.device.VideoSettings
 import org.sensbridge.app.device.VideoSink
+import org.sensbridge.app.device.levels
 import org.sensbridge.app.device.pickSize
 import org.sensbridge.app.device.uprightRotation
 import org.sensbridge.core.*
@@ -56,7 +59,7 @@ sealed interface PairTarget {
 data class RecordingResult(val session: String, val intact: Boolean?, val text: String)
 
 /**
- * The one owner of the Rust core, the phone's sensors and its camera. Lives as
+ * The one owner of the Rust core, the phone's sensors, microphones and camera. Lives as
  * long as the process; [BridgeService] keeps the process alive while needed.
  */
 class Bridge(private val context: Context) {
@@ -80,6 +83,7 @@ class Bridge(private val context: Context) {
 
     @Volatile private var core: SensBridge? = null
     private val sensors = PhoneSensors(context, FromSensors())
+    val microphones = Microphones(context, FromMicrophones())
     private val streamer = CameraStreamer(context, FromCamera())
     val cameras: List<CameraChoice> by lazy { runCatching { streamer.cameras() }.getOrDefault(listOf()) }
     private val enabled = ConcurrentHashMap<UInt, Double>()
@@ -108,9 +112,12 @@ class Bridge(private val context: Context) {
                 FromCore(),
             )
             sensors.maxReportLatencyUs = if (prefs.groupReadings) GROUPING_US else 0
-            sensors.describe().forEach { s -> runCatching { c.putSensor(s) }.onFailure { note("sensor ${s.name}: ${it.message}") } }
+            // An error in here must not keep the whole app from starting.
+            val found = runCatching { microphones.describe() }.onFailure { note("microphones: $it") }.getOrDefault(listOf())
+            (found + sensors.describe()).forEach { s -> runCatching { c.putSensor(s) }.onFailure { note("sensor ${s.name}: ${it.message}") } }
             c.setTelemetryQos(if (prefs.lowLatency) Qos.LOW_LATENCY else Qos.RELIABLE)
             core = c
+            microphones.watch()
         } catch (e: Exception) {
             startError.value = e.message ?: e.toString()
             return
@@ -150,6 +157,8 @@ class Bridge(private val context: Context) {
         })
     }
 
+    /** One at a time: an older picture must not replace a newer one. */
+    @Synchronized
     private fun refresh() {
         val c = core ?: return
         val paired = c.pairedDevices()
@@ -272,6 +281,8 @@ class Bridge(private val context: Context) {
 
     fun enableSensor(sensor: UInt, rateHz: Double?) = act {
         if (sensor == PhoneSensors.LOCATION && rateHz != null) BridgeService.update(context, serviceNeeds() + BridgeService.Need.LOCATION)
+        // Before the app can go to the background: there Android refuses it.
+        if (Microphones.isMicrophone(sensor) && rateHz != null) BridgeService.update(context, serviceNeeds() + BridgeService.Need.MICROPHONE)
         enableSensor(sensor, rateHz)
         if (rateHz == null) enabled.remove(sensor) else enabled[sensor] = rateHz
     }
@@ -369,6 +380,7 @@ class Bridge(private val context: Context) {
         if (s.peers.any { it.state != LinkState.DISCONNECTED && it.state != LinkState.FAILED }) add(BridgeService.Need.CONNECTION)
         if (s.own?.sensors?.any { it.state == SensorState.ACTIVE } == true) add(BridgeService.Need.SENSORS)
         if (s.camera != null) add(BridgeService.Need.CAMERA)
+        if (microphones.running) add(BridgeService.Need.MICROPHONE)
         if (s.own?.sensors?.any { it.id == PhoneSensors.LOCATION && it.state == SensorState.ACTIVE } == true) add(BridgeService.Need.LOCATION)
     }
 
@@ -398,7 +410,7 @@ class Bridge(private val context: Context) {
         override fun onVideo(packet: VideoPacket) = Unit
 
         override fun setSensorDemand(sensor: UInt, rateHz: Double?): Double = try {
-            sensors.demand(sensor, rateHz)
+            if (Microphones.isMicrophone(sensor)) microphones.demand(sensor, rateHz) else sensors.demand(sensor, rateHz)
         } catch (e: SensorControlException) {
             throw e
         } catch (e: Exception) {
@@ -418,6 +430,24 @@ class Bridge(private val context: Context) {
         override fun state(sensor: UInt, state: SensorState, error: String?) {
             // Not on the sensor thread: the core may call back into it.
             scope.launch { runCatching { core?.setSensorState(sensor, state, error) } }
+        }
+    }
+
+    private inner class FromMicrophones : MicrophoneSink {
+        override fun sound(sensor: UInt, timestampNs: Long, firstFrame: Long, rateHz: Int, channels: Int, pcm: ByteArray): Boolean {
+            live.add(LiveValues.OWN, sensor, timestampNs, levels(pcm, channels))
+            return runCatching { core!!.publishSound(sensor, timestampNs.toULong(), firstFrame.toULong(), rateHz.toUInt(), channels.toUByte(), pcm) }.isSuccess
+        }
+        override fun state(sensor: UInt, state: SensorState, error: String?) {
+            scope.launch { runCatching { core?.setSensorState(sensor, state, error) } }
+        }
+        override fun listed(info: SensorInfo) {
+            live.clear(LiveValues.OWN, info.id) // the number of channels may differ
+            runCatching { core?.putSensor(info) }.onFailure { note("microphone ${info.name}: ${it.message}") }
+        }
+        override fun gone(sensor: UInt) {
+            enabled.remove(sensor)
+            runCatching { core?.removeSensor(sensor) }
         }
     }
 

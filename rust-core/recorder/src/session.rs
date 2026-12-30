@@ -23,6 +23,7 @@ pub(crate) enum Payload {
     Samples(SampleBatch),
     Sample(Sample),
     Frame { sequence: u64, timestamp_ns: u64, keyframe: bool, data: Vec<u8> },
+    Sound { sequence: u64, timestamp_ns: u64, block: Arc<Vec<u8>> },
     /// Codec configuration valid for the following frames.
     VideoConfig { params: VideoParams, rotation: u16, config: Vec<u8> },
 }
@@ -138,6 +139,7 @@ fn slug(s: &str) -> String {
 pub(crate) fn stream_dir(info: &StreamInfo) -> String {
     let leaf = match (&info.media, info.device_kind, info.clock) {
         (StreamMedia::Video(_), _, _) => "camera",
+        _ if info.is_sound() => "microphone",
         (_, DeviceKind::ArduinoUnoQ, ClockDomain::McuUptime) => "stm32_sensors",
         (_, DeviceKind::ArduinoUnoQ, _) => "linux_sensors",
         _ => "sensors",
@@ -147,7 +149,7 @@ pub(crate) fn stream_dir(info: &StreamInfo) -> String {
 
 pub(crate) fn stream_file_stem(info: &StreamInfo) -> String {
     match &info.media {
-        StreamMedia::Sensor(d) => format!("sensor_{:05}_{}", info.key.stream_id.0, slug(&d.name)),
+        StreamMedia::Sensor(d) => format!("{}_{:05}_{}", if d.is_sound() { "sound" } else { "sensor" }, info.key.stream_id.0, slug(&d.name)),
         StreamMedia::Video(_) => format!("camera_{}", info.key.stream_id.0 & !sb_protocol::CAMERA_STREAM_BASE),
     }
 }
@@ -182,6 +184,21 @@ impl SensorSink {
     }
 }
 
+struct SoundSink {
+    file: HashFile,
+    /// Like that of a sensor, but with an entry for only one block per second.
+    index: Vec<(u64, u64, u64, u32)>,
+}
+
+impl SoundSink {
+    fn push(&mut self, sequence: u64, timestamp_ns: u64, block: Vec<u8>) -> io::Result<()> {
+        if self.index.last().is_none_or(|l| timestamp_ns.abs_diff(l.2) >= 1_000_000_000) {
+            self.index.push((self.file.bytes, sequence, timestamp_ns, 1));
+        }
+        self.file.write_all(&Chunk::sound(sequence, timestamp_ns, block).encode())
+    }
+}
+
 struct VideoSink {
     mp4: Option<Fmp4Writer<HashFile>>,
     segment: u8,
@@ -196,6 +213,7 @@ struct VideoSink {
 
 enum Sink {
     Sensor(Box<SensorSink>),
+    Sound(Box<SoundSink>),
     Video(Box<VideoSink>),
 }
 
@@ -370,16 +388,19 @@ impl SessionWriter {
         let stem = stream_file_stem(info);
         let meta = serde_json::to_vec(&serde_json::json!({
             "session": self.manifest.session,
-            "format_version": container::FORMAT_VERSION,
+            "format_version": info.container_version(),
             "recorder_device": self.manifest.recorder_device,
             "stream": info,
         }))?;
         let open = |p: PathBuf| -> Result<HashFile, RecorderError> {
             let mut f = HashFile::create(p)?;
-            container::write_file_header(&mut f, &meta)?;
+            container::write_file_header(&mut f, info.container_version(), &meta)?;
             Ok(f)
         };
         Ok(match info.media {
+            _ if info.is_sound() => {
+                Sink::Sound(Box::new(SoundSink { file: open(self.dir.join(stream_dir(info)).join(format!("{stem}.sbr")))?, index: vec![] }))
+            }
             StreamMedia::Sensor(_) => Sink::Sensor(Box::new(SensorSink {
                 file: open(self.dir.join(stream_dir(info)).join(format!("{stem}.sbr")))?,
                 batch: None,
@@ -453,7 +474,7 @@ impl Payload {
     pub fn records(&self) -> u64 {
         match self {
             Self::Samples(b) => b.len() as u64,
-            Self::Sample(_) | Self::Frame { .. } => 1,
+            Self::Sample(_) | Self::Frame { .. } | Self::Sound { .. } => 1,
             Self::VideoConfig { .. } => 0,
         }
     }
@@ -462,6 +483,7 @@ impl Payload {
             Self::Samples(b) => b.len() * (48 + b.first().values.len() * 8),
             Self::Sample(s) => 48 + s.values.len() * 8,
             Self::Frame { data, .. } => data.len(),
+            Self::Sound { block, .. } => block.len(),
             Self::VideoConfig { config, .. } => config.len(),
         }
     }
@@ -474,7 +496,7 @@ impl StreamWriter {
             record: StreamRecord {
                 info: info.clone(),
                 format: if sensor { "sbr" } else { "mp4" }.into(),
-                format_version: container::FORMAT_VERSION,
+                format_version: info.container_version().into(),
                 files: vec![],
                 records: 0,
                 first_sequence: None,
@@ -498,6 +520,7 @@ impl StreamWriter {
         closed
             + match &self.sink {
                 Some(Sink::Sensor(s)) => s.file.bytes,
+                Some(Sink::Sound(s)) => s.file.bytes,
                 Some(Sink::Video(v)) => v.index.bytes,
                 None => 0,
             }
@@ -527,6 +550,14 @@ impl StreamWriter {
         match p {
             Payload::Sample(s) => self.write_sample(s),
             Payload::Samples(b) => b.into_samples().into_iter().try_for_each(|s| self.write_sample(s)),
+            Payload::Sound { sequence, timestamp_ns, block } => {
+                let Some(Sink::Sound(sink)) = &mut self.sink else { return Ok(()) };
+                if self.seen.observe(sequence).is_new() {
+                    sink.push(sequence, timestamp_ns, Arc::unwrap_or_clone(block))?;
+                    self.account(sequence, timestamp_ns);
+                }
+                Ok(())
+            }
             Payload::VideoConfig { params, rotation, config } => {
                 let Some(Sink::Video(v)) = &mut self.sink else { return Ok(()) };
                 let new = (params, rotation, config);
@@ -623,6 +654,12 @@ impl StreamWriter {
                     s.file.sync()?;
                 }
             }
+            Some(Sink::Sound(s)) => {
+                s.file.flush()?;
+                if sync {
+                    s.file.sync()?;
+                }
+            }
             Some(Sink::Video(v)) if sync => {
                 v.flush_index()?;
                 v.index.sync()?;
@@ -647,23 +684,28 @@ impl StreamWriter {
         (self.record, extra)
     }
 
+    fn finish_container(&mut self, root: &Path, file: HashFile, index: &[(u64, u64, u64, u32)], extra: &mut Vec<FileRecord>) -> Result<(), RecorderError> {
+        let rec = file.close(root)?;
+        let name = format!("{}_{}.idx.json", self.record.info.key.device_id.short(), stream_file_stem(&self.record.info));
+        let mut f = HashFile::create(root.join("indexes").join(name))?;
+        f.write_all(&serde_json::to_vec(&serde_json::json!({
+            "file": rec.path,
+            "columns": ["offset", "first_sequence", "first_timestamp_ns", "count"],
+            "chunks": index,
+        }))?)?;
+        extra.push(f.close(root)?);
+        self.record.files.push(rec);
+        Ok(())
+    }
+
     fn finish_inner(&mut self, root: &Path, external: &[PathBuf], extra: &mut Vec<FileRecord>) -> Result<(), RecorderError> {
         self.close_segment(root)?;
         match self.sink.take() {
             Some(Sink::Sensor(mut s)) => {
                 s.flush_batch()?;
-                let index = s.index;
-                let rec = s.file.close(root)?;
-                let name = format!("{}_{}.idx.json", self.record.info.key.device_id.short(), stream_file_stem(&self.record.info));
-                let mut f = HashFile::create(root.join("indexes").join(name))?;
-                f.write_all(&serde_json::to_vec(&serde_json::json!({
-                    "file": rec.path,
-                    "columns": ["offset", "first_sequence", "first_timestamp_ns", "count"],
-                    "chunks": index,
-                }))?)?;
-                extra.push(f.close(root)?);
-                self.record.files.push(rec);
+                self.finish_container(root, s.file, &s.index, extra)?;
             }
+            Some(Sink::Sound(s)) => self.finish_container(root, s.file, &s.index, extra)?,
             Some(Sink::Video(mut v)) => {
                 v.flush_index()?;
                 extra.push(v.index.close(root)?);

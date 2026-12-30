@@ -44,6 +44,13 @@ impl StreamInfo {
     pub fn is_video(&self) -> bool {
         matches!(self.media, StreamMedia::Video(_))
     }
+    pub fn is_sound(&self) -> bool {
+        matches!(&self.media, StreamMedia::Sensor(d) if d.is_sound())
+    }
+    /// Version of this stream's `.sbr` file.
+    pub(crate) fn container_version(&self) -> u8 {
+        if self.is_sound() { crate::container::SOUND_VERSION } else { crate::container::VERSION }
+    }
 }
 
 /// Recording modes. "Off" is the absence of a session, not a mode.

@@ -210,6 +210,11 @@ impl Initiator {
     pub fn mode(&self) -> HandshakeMode {
         self.hello.mode
     }
+    /// Offer no version above `max`.
+    pub fn limit_version(mut self, max: u8) -> Self {
+        self.hello.versions.1 = max.clamp(self.hello.versions.0, self.hello.versions.1);
+        self
+    }
     pub fn client_hello(&self) -> Vec<u8> {
         self.hello.encode()
     }

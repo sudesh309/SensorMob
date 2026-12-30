@@ -69,7 +69,7 @@ fun HomeScreen(b: Bridge, go: (String) -> Unit) {
                 Fact("Camera", if (s.camera == null) "Off" else if (live.any { streamOfCamera(s.camera!!.toUInt()) in it.outgoing }) "On, being sent" else "On")
                 s.cameraError?.let { Problem(it) }
                 Row {
-                    TextButton({ go("sensors") }) { Text("Sensors") }
+                    TextButton({ go("sensors") }) { Text("Sensors and microphones") }
                     TextButton({ go("camera") }) { Text("Camera") }
                 }
             }
@@ -267,7 +267,7 @@ fun DeviceScreen(b: Bridge, id: String, go: (String) -> Unit, back: () -> Unit) 
     val name = s.paired.find { it.id == id }?.name ?: return Hint("This device is not paired.")
     val online = s.connected(id)
     var newName by rememberSaveable(name) { mutableStateOf(name) }
-    // Asks for the location permission if needed.
+    // Asks for the location or microphone permission if needed.
     val start = rememberSensorStart { sensor, rate -> b.act { sendSensor(id, sensor, rate, true) } }
     var askUnpair by remember { mutableStateOf(false) }
     Page {
@@ -280,7 +280,8 @@ fun DeviceScreen(b: Bridge, id: String, go: (String) -> Unit, back: () -> Unit) 
                 if (online) Fact("Quality", peer?.quality())
                 peer?.rttNs?.let { Fact("Round trip", millis(it)) }
                 d?.softwareVersion?.let { Fact("Software", it) }
-                if (online) OutlinedButton({ b.disconnect(id) }) { Text("Disconnect") } else Button({ b.connect(id) }) { Text("Connect") }
+                // Also while looking for the device: until then its sensors stay on.
+                if (online || peer?.state == LinkState.RECONNECTING) OutlinedButton({ b.disconnect(id) }) { Text("Disconnect") } else Button({ b.connect(id) }) { Text("Connect") }
             }
         }
         item {
@@ -321,10 +322,10 @@ fun DeviceScreen(b: Bridge, id: String, go: (String) -> Unit, back: () -> Unit) 
             }
         }
         item {
-            Section("Phone sensors sent to this device") {
-                s.own?.sensors.orEmpty().filter { it.usable }.forEach { x ->
+            Section("Sent from this phone") {
+                s.own?.sensors.orEmpty().filter { it.usable }.sortedByDescending { it.isMicrophone }.forEach { x ->
                     val on = peer?.outgoing?.contains(streamOfSensor(x.id)) == true
-                    Toggle(x.title(), x.kind.label(), on, online) { if (it) start(x.id, x.defaultRate()) else b.act { sendSensor(id, x.id, null, false) } }
+                    Toggle(x.title(), x.kind.label() + if (x.isMicrophone) ", not over Bluetooth LE" else "", on, online) { if (it) start(x.id, x.defaultRate()) else b.act { sendSensor(id, x.id, null, false) } }
                 }
                 s.camera?.let { c ->
                     Toggle("Camera", "Wi-Fi only", peer?.outgoing?.contains(streamOfCamera(c.toUInt())) == true, online) { on -> b.act { sendCamera(id, c.toUInt(), on) } }

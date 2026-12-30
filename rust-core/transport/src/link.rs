@@ -28,6 +28,11 @@ impl TransportKind {
     pub fn carries_video(self) -> bool {
         self == Self::Wifi
     }
+
+    /// Whether sound may be sent. Even the lowest rate would fill a BLE link.
+    pub fn carries_sound(self) -> bool {
+        self != Self::BluetoothLe
+    }
 }
 
 /// Unblocks and terminates a link from another thread. Must be idempotent.

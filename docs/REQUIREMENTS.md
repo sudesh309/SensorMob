@@ -18,6 +18,9 @@ phone, Raspberry Pi or UNO Q.
 | Rate per sensor, each switched on its own | `PhoneSensors.kt`, `Node::enable_sensor` | `a_shared_sensor_runs_at_the_highest_demanded_rate` | host |
 | Batching | setting *Group readings* | none; needs a phone with a sensor memory | build |
 | Location | `PhoneSensors.kt` | none | build |
+| Find all microphones, also when plugged in later | `Microphones.kt` | `microphonesAreFoundAlsoWhenPluggedInLater` with imitated microphones; `recordsEveryMicrophone` with the emulator's | host, emulator |
+| Send and record all of them, unchanged | `Microphones.kt`, `Node::publish_sound` | `allMicrophonesAreSentAndRecorded`, `sound_arrives_and_is_recorded_bit_by_bit` | host |
+| Lost and silenced sound is visible as a gap | `Microphones.kt`, `export_wav` | `recordsEveryMicrophone`, `aBlockedMicrophoneIsReported`, `soundClockFindsLostSound`, `sound_is_stored_and_exported_bit_by_bit` | emulator |
 | Camera2 and MediaCodec H.264, size, rate, bitrate, front or rear | `CameraStreamer.kt` | `recordsTheCameraAndExportsAnMp4` | emulator |
 | Orientation, keyframes | `CameraStreamer.kt` | `rotationFollowsAndroidsRule`, `video_starts_and_resumes_at_keyframes` | host |
 | MJPEG fallback | **not implemented** (was optional) | | |

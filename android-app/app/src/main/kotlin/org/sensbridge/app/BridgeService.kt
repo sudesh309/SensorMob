@@ -18,12 +18,12 @@ import android.util.Log
 import androidx.core.app.ServiceCompat
 
 /**
- * Keeps sensors, camera, connections and recording running while the app is in
+ * Keeps sensors, microphones, camera, connections and recording running while the app is in
  * the background, and says so in a notification. Holds no state of its own.
  */
 class BridgeService : Service() {
     enum class Need(val label: String) {
-        RECORDING("recording"), CONNECTION("connections"), SENSORS("sensors"), CAMERA("camera"), LOCATION("location")
+        RECORDING("recording"), CONNECTION("connections"), SENSORS("sensors"), CAMERA("camera"), MICROPHONE("microphone"), LOCATION("location")
     }
 
     private var wake: PowerManager.WakeLock? = null
@@ -74,6 +74,7 @@ class BridgeService : Service() {
         fun has(p: String) = checkSelfPermission(p) == PERMISSION_GRANTED
         if (Need.LOCATION in needs && has(permission.ACCESS_FINE_LOCATION)) t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
         if (Need.CAMERA in needs && has(permission.CAMERA) && Build.VERSION.SDK_INT >= 30) t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+        if (Need.MICROPHONE in needs && has(permission.RECORD_AUDIO) && Build.VERSION.SDK_INT >= 30) t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         return t
     }
 

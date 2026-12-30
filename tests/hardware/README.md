@@ -11,4 +11,5 @@ documentation call something verified on hardware.
 | [ANDROID.md](ANDROID.md) | phone, board or PC running a daemon |
 
 A PC can stand in for the phone: `sb-phone-sim STATE_DIR find`,
-`pair ADDRESS CODE`, `watch ADDRESS SECONDS`.
+`pair ADDRESS CODE`, `watch ADDRESS SECONDS`. It sends a simulated
+accelerometer and a simulated microphone: 440 Hz left, 880 Hz right.

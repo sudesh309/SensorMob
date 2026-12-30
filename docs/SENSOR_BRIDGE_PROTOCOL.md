@@ -57,3 +57,16 @@ is the phone's clock.
 
 Video from phones is on separate sockets, `video-<phone>-<camera>.sock` in the
 same directory, as a raw H.264 byte stream.
+
+Sound from phones is not part of this protocol either. It is raw audio on
+`sound-<phone>-<microphone>.sock`, one socket for each microphone: a 44-byte WAV
+header, then 16-bit samples without end. Most programs can play it, and your own
+only has to skip the header:
+
+```bash
+ffplay unix:/run/sensbridge/sound-1a2b3c4d-2114977793.sock
+```
+
+The socket appears with the first sound. Sound lost on the way is left out. The
+connection is closed when the rate or the number of channels changes, or when the
+program reads too slowly; connect again to go on.

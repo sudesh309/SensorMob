@@ -7,7 +7,8 @@ use std::path::Path;
 pub const MANIFEST: &str = "manifest.json";
 pub const SUMS: &str = "checksums/SHA256SUMS";
 pub const MARKER: &str = "recovery/in_progress";
-pub const MANIFEST_VERSION: u32 = 1;
+/// 2 since recordings can contain sound. Version 1 is still read.
+pub const MANIFEST_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -38,7 +39,7 @@ pub struct StreamRecord {
     pub format: String,
     pub format_version: u32,
     pub files: Vec<FileRecord>,
-    /// Samples or frames actually written.
+    /// Samples, frames or sound blocks actually written.
     pub records: u64,
     pub first_sequence: Option<u64>,
     pub last_sequence: Option<u64>,
@@ -88,7 +89,7 @@ pub struct Manifest {
 impl Manifest {
     pub fn load(session: &Path) -> Result<Self, RecorderError> {
         let m: Self = serde_json::from_slice(&std::fs::read(session.join(MANIFEST))?)?;
-        if m.format != "sensbridge-session" || m.version != MANIFEST_VERSION {
+        if m.format != "sensbridge-session" || !(1..=MANIFEST_VERSION).contains(&m.version) {
             return Err(RecorderError::Corrupt("unsupported manifest version"));
         }
         Ok(m)

@@ -4,7 +4,7 @@
 mod util;
 use sb_core::*;
 use sb_protocol::*;
-use sb_recorder::{verify_session, Manifest, Mode, RecorderState, Selection};
+use sb_recorder::{export_wav, verify_session, Manifest, Mode, RecorderState, Selection};
 use sb_transport::{connect_tcp, Link, LinkProvider};
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -390,6 +390,122 @@ fn video_is_refused_on_bluetooth_and_sensors_still_work() {
     phone.node.push_stream(pi.id(), StreamId(1), None, true).unwrap();
     phone.publish(1, 0);
     wait("sensor", || pi.count(&phone, 1) == 1);
+}
+
+/// 20 ms of stereo sound; every value depends on its position.
+fn speak(r: &Rig, id: u32, n: u64) -> Vec<i16> {
+    let pcm: Vec<i16> = (n * 960..(n + 1) * 960).flat_map(|f| [(f * 7 % 30_011) as i16, (f * 3 % 29_989) as i16]).collect();
+    r.node.publish_sound(SensorId(id), n * 20_000_000, n * 960, 48_000, 2, pcm.clone()).unwrap();
+    pcm
+}
+
+/// A microphone is demanded like a sensor. Its sound arrives unchanged on both
+/// paths, and both sides can record it.
+#[test]
+fn sound_arrives_and_is_recorded_bit_by_bit() {
+    for qos in [TelemetryQos::Reliable, TelemetryQos::LowLatency] {
+        let (phone, pi) = pair();
+        phone.node.set_telemetry_qos(qos);
+        phone.node.upsert_sensor(microphone(9)).unwrap();
+        phone.connect(&pi);
+        wait("udp", || phone.peer(&pi).datagram_path);
+        assert_eq!(pi.node.remote_device(phone.id()).unwrap().info.sensors, [microphone(9)]);
+        phone.node.push_stream(pi.id(), StreamId(9), Some(47_000.0), true).unwrap();
+        assert_eq!(phone.log.demand.lock().unwrap()[&SensorId(9)], Some(48_000.0), "nearest possible rate");
+        wait("stream", || pi.saw(|e| matches!(e, Event::StreamOpened { .. })));
+        let names: Vec<_> = [&phone, &pi].iter().map(|r| r.node.start_recording(Selection::mode(Mode::Full)).unwrap()).collect();
+        let udp_before = phone.peer(&pi).tx_datagrams;
+        let mut sent = Vec::new();
+        for n in 0..100 {
+            sent.extend(speak(&phone, 9, n));
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        wait("sound", || pi.log.sound.lock().unwrap().len() == 100);
+        let by_udp = phone.peer(&pi).tx_datagrams - udp_before;
+        assert_eq!(by_udp > 100, qos == TelemetryQos::LowLatency, "{by_udp}");
+        let mut got = pi.log.sound.lock().unwrap().clone();
+        got.sort_by_key(|s| s.0);
+        assert!(got.iter().enumerate().all(|(i, s)| (s.0, s.1, s.3.first_frame, s.3.take) == (i as u64, i as u64 * 20_000_000, i as u64 * 960, 1)));
+        assert!(got.iter().flat_map(|s| &s.3.pcm).eq(&sent));
+        assert_eq!(pi.peer(&phone).incoming[0].missing, 0);
+        for (r, n) in [&phone, &pi].iter().zip(&names) {
+            r.node.stop_recording().unwrap();
+            assert!(r.node.recorder().wait_finalized(WAIT));
+            let root = r.node.recorder().root();
+            assert!(verify_session(root, n).unwrap().is_intact());
+            let v = export_wav(root, n, None, &r.dir.path().join("wav")).unwrap();
+            assert_eq!((v.len(), v[0].frames, v[0].filled_frames), (1, 96_000, 0));
+            let file = std::fs::read(&v[0].path).unwrap();
+            assert!(file[44..].iter().copied().eq(sent.iter().flat_map(|v| v.to_le_bytes())));
+        }
+    }
+}
+
+#[test]
+fn sound_must_continue_its_take() {
+    let phone = rig(DeviceKind::Android);
+    phone.node.upsert_sensor(microphone(9)).unwrap();
+    phone.add_sensor(1);
+    let put = |id, first, rate, n| phone.node.publish_sound(SensorId(id), 0, first, rate, 2, vec![0; n]);
+    put(9, 0, 48_000, 960).unwrap();
+    put(9, 480, 48_000, 960).unwrap();
+    put(9, 5000, 48_000, 960).unwrap(); // some was lost
+    assert!(put(9, 480, 48_000, 960).is_err(), "backwards");
+    assert!(put(9, 9000, 16_000, 960).is_err(), "another rate without a new take");
+    put(9, 0, 16_000, 960).unwrap();
+    assert!(put(9, 480, 16_000, 961).is_err(), "half a frame");
+    assert!(put(1, 0, 16_000, 960).is_err(), "not a microphone");
+    assert!(phone.node.publish_sound(SensorId(9), 0, 0, 16_000, 1, vec![0; 960]).is_err(), "mono from a stereo microphone");
+    assert!(phone.node.publish(SensorId(9), 0, 0, SampleValues::I32(vec![1, 2])).is_err(), "not a sample");
+}
+
+#[test]
+fn sound_is_refused_on_bluetooth_le_and_by_the_phone() {
+    let (phone, pi) = pair();
+    phone.node.upsert_sensor(microphone(9)).unwrap();
+    phone.connect_via(&pi, vec![Relay::new(pi.addr, TransportKind::BluetoothLe)]);
+    let e = phone.node.push_stream(pi.id(), StreamId(9), None, true).unwrap_err();
+    assert!(e.to_string().contains("too slow"), "{e}");
+    assert_eq!(phone.log.demand.lock().unwrap()[&SensorId(9)], None, "a refused stream must not leave the microphone on");
+    let id = pi.node.subscribe(phone.id(), StreamSpec::Sensor { sensor_id: SensorId(9), rate_hz: 48_000.0 }).unwrap();
+    wait("refusal", || pi.saw(|e| matches!(e, Event::RequestFailed { request_id, .. } if *request_id == id)));
+    assert_eq!(phone.log.demand.lock().unwrap()[&SensorId(9)], None, "a board cannot switch on the microphone");
+}
+
+#[test]
+fn a_microphone_stops_when_the_user_disconnects() {
+    let (phone, pi) = pair();
+    phone.node.upsert_sensor(microphone(9)).unwrap();
+    phone.connect(&pi);
+    phone.node.push_stream(pi.id(), StreamId(9), Some(48_000.0), true).unwrap();
+    let demand = || phone.log.demand.lock().unwrap()[&SensorId(9)];
+    assert_eq!(demand(), Some(48_000.0));
+    phone.node.disconnect(pi.id());
+    assert_eq!(demand(), None);
+    wait("gone", || !pi.node.peers().iter().any(|p| p.state == ConnectionState::Connected));
+    phone.connect(&pi);
+    assert_eq!((demand(), phone.peer(&pi).outgoing.len()), (None, 0), "connecting again must not switch it on");
+}
+
+/// Software from before sound existed could not even read the description.
+#[test]
+fn an_older_device_is_not_told_about_microphones() {
+    let old = rig_with(DeviceKind::Android, Tuning { max_protocol: 1, ..tuning() }, Identity::generate().unwrap(), TrustStore::in_memory());
+    let pi = rig(DeviceKind::RaspberryPi);
+    old.pair_with(&pi);
+    pi.node.upsert_sensor(microphone(9)).unwrap();
+    pi.add_sensor(1);
+    old.connect(&pi);
+    let seen = || old.node.remote_device(pi.id()).unwrap().info.sensors.iter().map(|s| s.sensor_id.0).collect::<Vec<_>>();
+    assert_eq!(seen(), [1]);
+    pi.node.upsert_sensor(microphone(10)).unwrap();
+    pi.add_sensor(2);
+    wait("news", || seen() == [1, 2]);
+    let e = pi.node.push_stream(old.id(), StreamId(9), None, true).unwrap_err();
+    assert!(e.to_string().contains("too old"), "{e}");
+    old.subscribe(&pi, 1);
+    pi.publish(1, 0);
+    wait("sensor", || old.count(&pi, 1) == 1);
 }
 
 /// Low-latency mode sends telemetry by UDP; injected junk and replays of real

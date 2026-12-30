@@ -1,4 +1,4 @@
-//! Append-only chunk container (`.sbr`) for sensor samples and frame indexes.
+//! Append-only chunk container (`.sbr`) for sensor samples, sound and frame indexes.
 //!
 //! ```text
 //! file   := "SBREC\0\0\x01" u32 meta_len  meta_json  u32 crc32(meta_json)  chunk*
@@ -7,21 +7,27 @@
 //!           u32 crc32(everything in the chunk before this field)
 //! kind 1 := payload is a `SampleBatch` exactly as sent on the wire
 //! kind 2 := payload is count * { u64 seq, u64 timestamp_ns, u32 size, u8 flags, u8 segment }
+//! kind 3 := payload is one `SoundBlock` exactly as sent on the wire; count = 1
 //! ```
+//!
+//! Files with sound are version 2 (last byte of the magic number is 2); all
+//! others stay version 1.
 //!
 //! Each chunk is self-checking, so after a crash everything up to the last
 //! complete chunk is recoverable by truncation.
 
 use crate::RecorderError;
-use sb_protocol::SampleBatch;
+use sb_protocol::{SampleBatch, SoundBlock};
 use std::io::{Read, Write};
 
-pub const FILE_MAGIC: &[u8; 8] = b"SBREC\0\0\x01";
+const FILE_MAGIC: &[u8; 7] = b"SBREC\0\0";
 const CHUNK_MAGIC: &[u8; 4] = b"SBCH";
 const CHUNK_HEADER: usize = 32;
 const MAX_META: usize = 1 << 20;
 const MAX_CHUNK: usize = 16 << 20;
-pub const FORMAT_VERSION: u32 = 1;
+pub const VERSION: u8 = 1;
+/// Version of files that contain sound.
+pub const SOUND_VERSION: u8 = 2;
 pub const FRAME_ENTRY_LEN: usize = 22;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +35,7 @@ pub const FRAME_ENTRY_LEN: usize = 22;
 pub enum ChunkKind {
     Samples = 1,
     Frames = 2,
+    Sound = 3,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,8 +57,9 @@ pub struct FrameEntry {
     pub segment: u8,
 }
 
-pub fn write_file_header(w: &mut dyn Write, meta: &[u8]) -> std::io::Result<()> {
+pub fn write_file_header(w: &mut dyn Write, version: u8, meta: &[u8]) -> std::io::Result<()> {
     w.write_all(FILE_MAGIC)?;
+    w.write_all(&[version])?;
     w.write_all(&(meta.len() as u32).to_le_bytes())?;
     w.write_all(meta)?;
     w.write_all(&crc32fast::hash(meta).to_le_bytes())
@@ -87,6 +95,11 @@ impl Chunk {
         }
     }
 
+    /// `block` is an encoded [`SoundBlock`].
+    pub fn sound(sequence: u64, timestamp_ns: u64, block: Vec<u8>) -> Self {
+        Self { kind: ChunkKind::Sound, count: 1, first_sequence: sequence, first_timestamp_ns: timestamp_ns, payload: block }
+    }
+
     pub fn encode(&self) -> Vec<u8> {
         let mut v = Vec::with_capacity(CHUNK_HEADER + self.payload.len() + 4);
         v.extend_from_slice(CHUNK_MAGIC);
@@ -106,6 +119,13 @@ impl Chunk {
             return Err(RecorderError::Corrupt("not a sample chunk"));
         }
         SampleBatch::decode(&self.payload).map_err(|_| RecorderError::Corrupt("sample batch"))
+    }
+
+    pub fn decode_sound(&self) -> Result<SoundBlock, RecorderError> {
+        if self.kind != ChunkKind::Sound || self.count != 1 {
+            return Err(RecorderError::Corrupt("not a sound chunk"));
+        }
+        SoundBlock::decode(&self.payload).map_err(|_| RecorderError::Corrupt("sound block"))
     }
 
     pub fn decode_frames(&self) -> Result<Vec<FrameEntry>, RecorderError> {
@@ -141,7 +161,7 @@ impl<R: Read> ContainerReader<R> {
         let mut head = [0u8; 12];
         r.read_exact(&mut head).map_err(|_| RecorderError::Corrupt("file header"))?;
         let len = u32::from_le_bytes(head[8..].try_into().expect("4 bytes")) as usize;
-        if &head[..8] != FILE_MAGIC || len > MAX_META {
+        if &head[..7] != FILE_MAGIC || !(VERSION..=SOUND_VERSION).contains(&head[7]) || len > MAX_META {
             return Err(RecorderError::Corrupt("file header"));
         }
         let mut meta = vec![0; len + 4];
@@ -177,6 +197,7 @@ impl<R: Read> ContainerReader<R> {
         let kind = match h[4] {
             1 => ChunkKind::Samples,
             2 => ChunkKind::Frames,
+            3 => ChunkKind::Sound,
             _ => return Err(RecorderError::Corrupt("chunk kind")),
         };
         let mut payload = Vec::new();

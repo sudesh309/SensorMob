@@ -35,6 +35,6 @@ reachable from the internet.
 5. `cargo audit`
 6. The procedures in `tests/hardware`, results in `reports/`
 7. Version in `Cargo.toml` and `android-app/app/build.gradle.kts`
-8. Licence chosen, notices of the dependencies included
+8. Licence notices of the dependencies included
 9. The release names the same signing key as the one before
 10. `docs/IMPLEMENTATION_STATUS.md`, `KNOWN_LIMITATIONS.md` and the report updated

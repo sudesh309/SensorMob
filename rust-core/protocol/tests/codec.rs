@@ -39,6 +39,24 @@ fn sensor() -> SensorDescriptor {
     }
 }
 
+fn microphone() -> SensorDescriptor {
+    SensorDescriptor {
+        kind: SensorKind::Microphone,
+        name: "mic".into(),
+        unit: String::new(),
+        data_type: DataType::I16,
+        channels: vec!["left".into(), "right".into()],
+        rates: RateSupport { discrete_hz: vec![16_000.0, 48_000.0], ..Default::default() },
+        method: AcquisitionMethod::AndroidAudioRecord,
+        simulated: false,
+        ..sensor()
+    }
+}
+
+fn sound() -> SoundBlock {
+    SoundBlock { rate_hz: 16_000, channels: 2, take: 3, first_frame: 320, pcm: vec![1, -1, i16::MAX, i16::MIN] }
+}
+
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
@@ -58,7 +76,11 @@ fn golden_vectors() {
     vh.stream_id = StreamId::for_camera(0);
     vh.sensor_id = SensorId(0);
     let sub = Control::Subscribe { request_id: 9, spec: StreamSpec::Sensor { sensor_id: SensorId(3), rate_hz: 50.0 } };
+    let mut sh = header(MsgType::Sound);
+    sh.version = 2;
     let got = serde_json::json!({
+        "v2_sound_message": hex(&Message { header: sh, payload: sound().encode() }.encode().unwrap()),
+        "v2_control_microphone_upsert_payload": hex(&Control::SensorUpsert { capability_version: 2, sensor: microphone() }.encode().unwrap()),
         "sensor_batch_message": hex(&Message { header: header(MsgType::SensorBatch), payload: batch.encode() }.encode().unwrap()),
         "video_message": hex(&Message { header: vh, payload: video.encode() }.encode().unwrap()),
         "control_subscribe_payload": hex(&sub.encode().unwrap()),
@@ -110,6 +132,37 @@ fn batch_refuses_gaps_and_shape_changes_without_losing_the_sample() {
     assert_eq!(b.try_push(s(2, 200, 2)), Err(s(2, 200, 2)));
     assert_eq!(b.try_push(s(2, 100 + (1 << 32), 3)), Err(s(2, 100 + (1 << 32), 3)));
     assert!(b.try_push(s(2, 200, 3)).is_ok());
+}
+
+#[test]
+fn sound_is_validated_and_belongs_to_version_2() {
+    let ok = |b: SoundBlock| SoundBlock::decode(&b.encode());
+    assert_eq!(ok(sound()), Ok(sound()));
+    for bad in [
+        SoundBlock { rate_hz: 0, ..sound() },
+        SoundBlock { rate_hz: 1_000_000, ..sound() },
+        SoundBlock { channels: 0, ..sound() },
+        SoundBlock { channels: 9, pcm: vec![0; 9], ..sound() },
+        SoundBlock { pcm: vec![0; 3], ..sound() },
+        SoundBlock { pcm: vec![], ..sound() },
+        SoundBlock { first_frame: u64::MAX, ..sound() },
+    ] {
+        assert!(ok(bad.clone()).is_err(), "{bad:?}");
+    }
+    let mut odd = sound().encode();
+    odd.push(0);
+    assert!(SoundBlock::decode(&odd).is_err());
+
+    // An old peer can neither read such a message nor such a description.
+    let old = Message { header: header(MsgType::Sound), payload: sound().encode() }.encode().unwrap();
+    assert_eq!(Message::decode(&old), Err(ProtocolError::UnknownType(4)));
+    assert_eq!((sensor().min_version(), microphone().min_version()), (1, 2));
+
+    let enc = |s: SensorDescriptor| Control::decode(&Control::SensorUpsert { capability_version: 1, sensor: s }.encode().unwrap());
+    assert!(enc(microphone()).is_ok());
+    assert!(enc(SensorDescriptor { rates: RateSupport::default(), ..microphone() }).is_err(), "sound needs known rates");
+    assert!(enc(SensorDescriptor { rates: RateSupport { discrete_hz: vec![11_025.5], ..Default::default() }, ..microphone() }).is_err());
+    assert!(enc(SensorDescriptor { channels: vec!["c".into(); 9], ..microphone() }).is_err());
 }
 
 fn frame(len: usize) -> Message {
@@ -175,6 +228,7 @@ proptest! {
         let _ = Control::decode(&b);
         let _ = SampleBatch::decode(&b);
         let _ = VideoFrame::decode(&b);
+        let _ = SoundBlock::decode(&b);
         let mut r = Reassembler::new(1, 2, 1000);
         let mut h = header(MsgType::Video);
         h.flags = flags::FRAGMENT;

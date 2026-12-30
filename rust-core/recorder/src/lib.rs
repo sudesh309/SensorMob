@@ -18,7 +18,7 @@ mod session;
 mod storage;
 mod verify;
 
-pub use export::{export_csv, load_series};
+pub use export::{export_csv, export_wav, level_db, load_series, wav_header, WavFile};
 pub use manifest::{Manifest, SessionStatus, StreamRecord};
 pub use recorder::{Offer, Recorder, RecorderConfig, RecorderState, RecorderStatus, StreamStatus};
 pub use select::{Mode, Origin, Selection, StreamInfo, StreamKey, StreamMedia};

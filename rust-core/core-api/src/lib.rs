@@ -79,6 +79,9 @@ pub struct Tuning {
     /// Unauthenticated connection attempts per source: burst and per second.
     pub handshake_burst: u32,
     pub handshake_per_second: f64,
+    /// Highest protocol version offered when connecting. Lower it only to
+    /// behave like older software.
+    pub max_protocol: u8,
 }
 
 impl Default for Tuning {
@@ -95,6 +98,7 @@ impl Default for Tuning {
             upgrade_interval: Duration::from_secs(20),
             handshake_burst: 10,
             handshake_per_second: 0.5,
+            max_protocol: PROTOCOL_MAX,
         }
     }
 }
@@ -154,11 +158,24 @@ pub struct IncomingFrame<'a> {
     pub frame: &'a VideoFrame,
 }
 
+/// A sound block as it arrives from a peer.
+pub struct IncomingSound<'a> {
+    pub from: DeviceId,
+    pub stream: StreamId,
+    pub sequence: u64,
+    /// Acquisition time of the first frame in the source's clock.
+    pub timestamp_ns: u64,
+    /// Newer blocks were already delivered.
+    pub late: bool,
+    pub block: &'a SoundBlock,
+}
+
 /// Callbacks run on node threads and must return quickly.
 pub trait NodeHandler: Send + Sync {
     fn on_event(&self, _event: Event) {}
     fn on_samples(&self, _from: DeviceId, _stream: StreamId, _batch: &SampleBatch) {}
     fn on_frame(&self, _frame: IncomingFrame<'_>) {}
+    fn on_sound(&self, _sound: IncomingSound<'_>) {}
 
     /// Start (`Some(rate)`), re-rate, or stop (`None`) a local sensor. Returns
     /// the rate actually configured, or 0 for event-driven sources without one.
