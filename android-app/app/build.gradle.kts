@@ -58,6 +58,7 @@ android {
             // Android's cleaner uses a class that desktop Java keeps to itself.
             it.jvmArgs("--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED")
             it.maxHeapSize = "3g"
+            it.setForkEvery(1) // see OldestAndroidTest
         }
     }
     lint {
@@ -82,6 +83,8 @@ dependencies {
     testImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation("net.java.dev.jna:jna:5.19.1")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+    androidTestImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4-accessibility")
     androidTestImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:core:1.7.0")
     androidTestImplementation("androidx.test:runner:1.7.0")

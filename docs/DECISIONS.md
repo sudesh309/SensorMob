@@ -17,3 +17,4 @@
 | 13 | [The phone always connects](ADR/0013-the-phone-always-connects.md) |
 | 14 | [Signing separate from building](ADR/0014-signing-separate-from-building.md) |
 | 15 | [Microphones are sensors with their own data](ADR/0015-microphones-are-sensors-with-their-own-data.md) |
+| 16 | [One design from few parts](ADR/0016-one-design-from-few-parts.md) |

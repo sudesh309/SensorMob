@@ -1,5 +1,20 @@
 package org.sensbridge.app
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.AnnotatedString
+import org.sensbridge.app.ui.CODE_LENGTH
+import org.sensbridge.app.ui.codeGroups
+import org.sensbridge.app.ui.darkColors
+import org.sensbridge.app.ui.darkScheme
+import org.sensbridge.app.ui.decimals
+import org.sensbridge.app.ui.fixed
+import org.sensbridge.app.ui.lightColors
+import org.sensbridge.app.ui.lightScheme
+import org.sensbridge.app.ui.mayStart
+import org.sensbridge.app.ui.ticks
+import org.sensbridge.core.RecordingStatus
+import org.sensbridge.core.RecordState
 import android.app.Application
 import android.hardware.Sensor
 import android.media.AudioDeviceInfo
@@ -28,6 +43,7 @@ import org.sensbridge.core.SampleBlock
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
+import java.util.Locale
 import java.util.zip.ZipInputStream
 
 @RunWith(RobolectricTestRunner::class)
@@ -170,5 +186,55 @@ class LogicTest {
         assertEquals(-6.02, l[0], 0.01)
         assertEquals("silence has a floor", -120.0, l[1], 0.0)
         assertEquals(0.0, levels(byteArrayOf(0, 0x80.toByte()), 1)[0], 0.0)
+    }
+
+    /** WCAG 2.2, level AA: 4.5 for text, 3 for symbols and controls. */
+    @Test fun everyTextHasEnoughContrast() {
+        fun ratio(a: Color, b: Color): Double { val (x, y) = listOf(a, b).map { it.luminance() + 0.05 }.sortedDescending(); return x / y }
+        for ((name, m, c) in listOf(Triple("light", lightScheme, lightColors), Triple("dark", darkScheme, darkColors))) {
+            val text = listOf(
+                m.onSurface to c.page, m.onSurface to c.card, m.onSurfaceVariant to c.page, m.onSurfaceVariant to c.card, m.primary to c.page, m.primary to c.card, m.error to c.page, m.error to c.card,
+                m.onSurfaceVariant to m.surfaceContainer, m.onSurfaceVariant to m.surfaceContainerHigh, m.onPrimary to m.primary, m.onPrimaryContainer to m.primaryContainer,
+                m.onSecondaryContainer to m.secondaryContainer, m.onError to m.error, m.onErrorContainer to m.errorContainer, m.inverseOnSurface to m.inverseSurface,
+                c.onGoodContainer to c.goodContainer, c.onWarnContainer to c.warnContainer,
+            )
+            text.forEachIndexed { i, (a, b) -> assertTrue("$name, pair $i: ${ratio(a, b)}", ratio(a, b) >= 4.5) }
+            assertTrue("$name, outline", ratio(m.outline, c.card) >= 3 && ratio(m.outline, c.page) >= 3)
+        }
+    }
+
+    @Test fun aRecordingMayStartAfterAFailedOne() {
+        val status = { s: RecordState -> RecordingStatus(s, null, null, 0u, 0u, 0u, null, 0u, false, null, listOf()) }
+        assertEquals(listOf(RecordState.OFF, RecordState.FAILED), RecordState.entries.filter { status(it).mayStart() })
+        assertFalse("not known yet", (null as RecordingStatus?).mayStart())
+    }
+
+    @Test fun chartScalesAreRound() {
+        assertEquals(listOf(-10.0, -5.0, 0.0, 5.0, 10.0), ticks(-9.81, 9.81))
+        assertEquals(listOf(0.0, 5.0, 10.0), ticks(0.0, 9.81))
+        assertEquals("on the border", listOf(0.0, 0.5, 1.0), ticks(0.0, 1.0))
+        for ((low, high) in listOf(0.0 to 0.0, 1013.2 to 1013.2, -3.0 to -3.0, 1e-7 to 2e-7, 48.137154 to 48.137161, -1e9 to 1e9)) {
+            val t = ticks(low, high)
+            assertTrue("$low to $high: $t", t.size in 2..8 && t.first() <= low + 1e-9 && t.last() >= high - 1e-9)
+        }
+        Locale.setDefault(Locale.US)
+        assertEquals("9.81", fixed(9.8066, decimals(5.0, 2)))
+        assertEquals("no minus before nothing", "0.00", fixed(-0.0001, 2))
+        assertEquals("–", fixed(Double.NaN, 2))
+        assertEquals("1013", fixed(1013.2, decimals(100.0, 2)))
+    }
+
+    @Test fun theCodeIsShownInGroups() {
+        for (n in 0..CODE_LENGTH) {
+            val code = "ABCDEFGHJKMNPQRS".take(n)
+            val t = codeGroups.filter(AnnotatedString(code))
+            assertEquals(code.chunked(4).joinToString("-"), t.text.text)
+            for (i in 0..n) {
+                val at = t.offsetMapping.originalToTransformed(i)
+                assertTrue(at in 0..t.text.length)
+                assertEquals("cursor $i of $n", i, t.offsetMapping.transformedToOriginal(at))
+            }
+            for (i in 0..t.text.length) assertTrue(t.offsetMapping.transformedToOriginal(i) in 0..n)
+        }
     }
 }

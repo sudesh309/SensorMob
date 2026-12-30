@@ -26,3 +26,6 @@ Note model, Android version and sensors.
 | 20 | USB and Bluetooth headset: plug in and out while running | appears, records, disappears without a crash |
 | 21 | Call while a microphone runs; block microphones in quick settings | *Temporarily unavailable*, afterwards sound again |
 | 22 | Screen off 10 min with a microphone running | no gaps beyond the reported ones |
+| 23 | TalkBack on: pair a board, switch a sensor on, record, stop | possible without looking; every control says what it is and its state |
+| 24 | Largest text and display size; dark mode; phone sideways | nothing cut off or out of reach |
+| 25 | Refuse the microphone twice, switch it on again | the app offers Android's settings; works after allowing it there |

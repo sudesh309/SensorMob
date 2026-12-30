@@ -1,7 +1,7 @@
 package org.sensbridge.app
 
-import android.graphics.Bitmap
 import android.Manifest.permission
+import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.media.AudioDeviceInfo
@@ -9,32 +9,35 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.os.SystemClock
-import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import android.provider.Settings
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.*
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.AudioDeviceInfoBuilder
@@ -57,46 +60,20 @@ import java.util.concurrent.TimeUnit
  * The whole app on a simulated Android (Robolectric) with the real Rust core,
  * talking to a real daemon process. Sensors, microphones and Keystore are fakes.
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = TestApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
-class AppTest {
-    @get:Rule val ui = createEmptyComposeRule()
-    private val shots = System.getProperty("shots")?.let(::File)
-    private val bridge get() = ApplicationProvider.getApplicationContext<TestApp>().bridge
+class AppTest : Pages() {
     private var daemon: Process? = null
     private val dir = Files.createTempDirectory("sb").toFile()
 
-    @After fun stop() {
+    @After fun stopDaemon() {
         daemon?.destroy()
         daemon?.waitFor(20, TimeUnit.SECONDS)
-        bridge.shutdownForTest()
         dir.deleteRecursively()
     }
 
-    private fun waitFor(what: String, check: () -> Boolean) {
-        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
-        while (!check()) {
-            bridge.startError.value?.let { fail("the core did not start: $it") }
-            if (System.nanoTime() > end) fail("timed out: $what; ${bridge.state.value.peers} ${bridge.log.value}")
-            shadowOf(android.os.Looper.getMainLooper()).idle()
-            Thread.sleep(20)
-        }
-        ui.waitForIdle()
-    }
-
-    private fun shot(name: String) {
-        val f = shots ?: return
-        f.mkdirs()
-        val b = ui.onRoot().captureToImage().asAndroidBitmap()
-        File(f, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
-
-    private fun tap(text: String) {
-        val button = hasText(text) and hasClickAction()
-        fun visible() = ui.onAllNodes(button).run { fetchSemanticsNodes().indices.firstOrNull { get(it).isDisplayed() } }
-        if (visible() == null) ui.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(button)
-        ui.onAllNodes(button)[visible() ?: fail("not visible: $text").let { 0 }].performClick()
-        ui.waitForIdle()
+    private fun openRecording() {
+        waitFor("listed") { ui.onAllNodesWithText("Complete").fetchSemanticsNodes().isNotEmpty() }; shot("history")
+        tap(bridge.lastRecording.value!!.session)
+        waitFor("opened") { ui.onAllNodesWithText("Save everything as ZIP").fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun startDaemon(port: Int): String {
@@ -118,30 +95,62 @@ class AppTest {
         }
         val bin = System.getProperty("daemon")!!
         daemon = ProcessBuilder(bin, "--config", conf.path, "run").redirectErrorStream(true).redirectOutput(File(dir, "log")).start()
-        waitFor("daemon") { File(dir, "run/admin.sock").exists() }
-        val out = ProcessBuilder(bin, "--config", conf.path, "pair").start().inputStream.bufferedReader().readText()
-        return Regex("Pairing code: (\\S+)").find(out)!!.groupValues[1]
+        val log = File(dir, "log")
+        // Not its socket: the file is there a moment before anyone listens.
+        waitFor("daemon") { if (!daemon!!.isAlive) fail("the daemon ended: ${log.readText()}"); " listens on " in log.readText() }
+        val out = ProcessBuilder(bin, "--config", conf.path, "pair").redirectErrorStream(true).start().inputStream.bufferedReader().readText()
+        val code = Regex("Pairing code: (\\S+)").find(out) ?: throw AssertionError("no code: $out; the daemon says: ${log.readText()}")
+        return code.groupValues[1]
     }
 
     @Test fun everyScreenOpens() {
         ActivityScenario.launch(MainActivity::class.java).use {
             waitFor("state") { bridge.state.value.own != null }
             assertNull(bridge.startError.value)
-            shot("home")
-            tap("Sensors and microphones"); ui.onNodeWithText("Built-in microphone, back").assertIsDisplayed(); shot("sensors")
-            tap("Details and rate"); ui.onNodeWithText("Physical microphones").assertExists(); shot("microphone"); tap("Back")
-            ui.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Test accelerometer"))
-            ui.onAllNodesWithText("Details and rate").onLast().performClick(); ui.onNodeWithText("Description").assertExists(); shot("sensor")
-            tap("Back"); tap("Back")
-            tap("Camera"); ui.onNodeWithText("This phone has no camera", substring = true).assertExists()
-            tap("Devices"); tap("Find and pair a device"); ui.onNodeWithText("By address").assertExists(); shot("find")
-            tap("Record"); shot("record")
-            tap("Start recording"); ui.onNodeWithText("Nothing is running").assertIsDisplayed(); tap("Cancel")
-            assertEquals(RecordState.OFF, bridge.state.value.recording!!.state)
-            tap("Earlier recordings"); waitFor("list") { ui.onAllNodesWithText("There are no recordings.").fetchSemanticsNodes().isNotEmpty() }
-            tap("Settings"); tap("Security and pairing"); shot("security"); ui.onNodeWithText("How connections are protected").assertIsDisplayed()
-            tap("Back"); tap("Diagnostics"); ui.onNodeWithText("Events").assertExists(); shot("diagnostics")
+            tour("light")
+            // The setting of the app counts, whatever the phone says.
+            bridge.prefs.setAppearance(Appearance.DARK); ui.waitForIdle()
+            tour("dark")
         }
+    }
+
+    /** The largest text that Android offers; nothing may be cut off or out of reach. */
+    @Test @Config(fontScale = 2f) fun everyScreenOpensWithLargeText() = ActivityScenario.launch(MainActivity::class.java).use {
+        waitFor("state") { bridge.state.value.own != null }
+        tour("large")
+    }
+
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xxhdpi") fun everyScreenOpensSideways() = ActivityScenario.launch(MainActivity::class.java).use {
+        waitFor("state") { bridge.state.value.own != null }
+        tour("wide")
+    }
+
+    /** Otherwise "no complaints" could mean that nothing is checked. */
+    @Test fun theAccessibilityChecksFindFaults() = ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+        for ((fault, content) in mapOf<String, @Composable () -> Unit>(
+            "no name" to { Box(Modifier.size(48.dp).clickable {}) }, "too close" to { Row { Box(Modifier.size(20.dp).clickable {}) { Text("a") }; Box(Modifier.size(20.dp).clickable {}) { Text("b") } } },
+        )) {
+            scenario.onActivity { it.setContent(content = content) }
+            ui.waitForIdle()
+            val e = assertThrows(AssertionError::class.java) { checkAccessibility() }
+            assertTrue(e.message, fault in e.message!!)
+        }
+    }
+
+    @Test fun aRunningRecordingStaysInSight() = ActivityScenario.launch(MainActivity::class.java).use {
+        waitFor("state") { bridge.state.value.own != null }
+        bridge.enableSensor(sensorId(Sensor.TYPE_ACCELEROMETER, 0), 50.0)
+        waitFor("sensor shown as active") { bridge.state.value.own!!.sensors.any { it.state == SensorState.ACTIVE } }
+        tap("Start recording") // right on the home page
+        waitFor("recording") { bridge.state.value.recording?.state == RecordState.RECORDING }
+        tap("Settings"); ui.onNodeWithText("Recording  0:", substring = true).assertIsDisplayed(); shot("recording-bar")
+        tap("Stop recording")
+        waitFor("result") { bridge.lastRecording.value != null }
+        waitFor("bar gone") { ui.onAllNodesWithText("Recording  0:", substring = true).fetchSemanticsNodes().isEmpty() }
+        ui.mainClock.advanceTimeBy(10_000) // the message goes
+        tap("Home"); tap("Stop everything"); question("Stop everything?")
+        ui.onAllNodesWithText("Stop everything").onLast().performClick()
+        waitFor("sensor off") { bridge.state.value.own!!.sensors.none { it.state == SensorState.ACTIVE } }
     }
 
     @Test fun recordsAPhoneSensorAndShowsIt() {
@@ -167,13 +176,11 @@ class AppTest {
             feed(20)
             shot("recorded")
             tap("Earlier recordings")
-            waitFor("listed") { ui.onAllNodesWithText("Open").fetchSemanticsNodes().isNotEmpty() }
-            tap("Open")
-            waitFor("opened") { ui.onAllNodesWithText("Check for damage").fetchSemanticsNodes().isNotEmpty() }
+            openRecording(); shot("session")
+            reach("100"); shot("session-chart")
             tap("Check for damage")
+            ui.onAllNodes(hasScrollAction()).onLast().performScrollToIndex(0)
             waitFor("verified") { ui.onAllNodesWithText("Intact:", substring = true).fetchSemanticsNodes().isNotEmpty() }
-            ui.onNodeWithText("100").assertExists()
-            shot("session")
         }
     }
 
@@ -182,15 +189,19 @@ class AppTest {
         val code = startDaemon(port)
         ActivityScenario.launch(MainActivity::class.java).use {
             waitFor("state") { bridge.state.value.own != null }
-            tap("Devices"); tap("Find and pair a device")
+            tap("Devices"); tap("Add a device")
+            reach("Name or IP address")
             ui.onNodeWithText("Name or IP address").performTextInput("127.0.0.1")
             ui.onNode(hasText("${Reach.DEFAULT_PORT}")).performTextReplacement("$port")
             tap("Pair")
-            ui.onNodeWithText("Code").performTextInput(code)
+            reach("Code"); ui.onNodeWithText("Code").performTextInput(code.lowercase())
+            ui.onNodeWithText(code).assertExists() // in groups of four, as on the board
             shot("pair")
             it.recreate() // the phone is turned; the chosen device stays, the typed code does not
             ui.waitForIdle()
-            ui.onNodeWithText("Pair with 127.0.0.1").assertIsDisplayed()
+            reach("Pair with 127.0.0.1"); reach("Code"); ui.onNodeWithText("0 of 16 characters").assertExists()
+            back(); reach("By address"); ui.onNodeWithText("127.0.0.1").assertExists() // one step back, with the address still there
+            tap("Pair"); reach("Code")
             ui.onNodeWithText("Code").performTextInput(code)
             tap("Pair")
             waitFor("connected") { bridge.state.value.peers.any { it.state == LinkState.CONNECTED } && bridge.state.value.details.values.any { it.sensors.isNotEmpty() } }
@@ -202,9 +213,10 @@ class AppTest {
             bridge.startRecording(RecordMode.BIDIRECTIONAL, listOf(), listOf())
             waitFor("samples") { feed(1); bridge.live.series(board, remote.id).snapshot().values.size > 20 }
             waitFor("statistics") { bridge.state.value.peer(board)!!.latencyNs != null }
-            tap("Home"); ui.onNodeWithText("Good, Wi-Fi").assertExists(); shot("dashboard")
+            ui.mainClock.advanceTimeBy(10_000) // the message goes
+            tap("Home"); ui.onNodeWithText("Connected").assertExists(); ui.onNodeWithText("Wi-Fi · 1 sent · 1 received").assertExists(); shot("dashboard")
             tap("Live"); shot("live")
-            tap("Devices"); shot("devices"); tap("Details"); shot("device")
+            tap("Devices"); shot("devices"); tap("Test board"); shot("device"); reach("Sent from this phone"); shot("device-sent")
             assertEquals(Reach.Use.AUTOMATIC, bridge.prefs.reach(board).use)
             tap("Wi-Fi only")
             assertEquals(Reach.Use.WIFI, bridge.prefs.reach(board).use)
@@ -289,8 +301,15 @@ class AppTest {
             waitFor("sound of all on the board") { ids.all { File(dir, "run/sound-$short-$it.sock").exists() } }
             waitFor("a second of sound") { bridge.state.value.recording!!.streams.let { s -> s.size == ids.size && s.all { it.records >= 50uL } } }
             assertTrue(microphones().all { it.state == SensorState.ACTIVE && it.currentRateHz == 16_000.0 })
+            ui.mainClock.advanceTimeBy(10_000)
             tap("Live"); shot("live-sound")
-            tap("Devices"); tap("Details"); ui.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Built-in microphone, back")); shot("device-sound")
+            tap("Devices"); tap("Test board"); reach("Built-in microphone, back"); shot("device-sound")
+            // Runs because it is sent: the switch says so, and off is off.
+            tap("Home"); tap("Sensors and microphones"); reach("On · 16 kHz · sent to Test board"); shot("sensors-sound")
+            val switch = ui.onNodeWithContentDescription("Built-in microphone, back")
+            switch.assertIsOn().performClick()
+            waitFor("not sent any more") { bridge.state.value.peer(board)!!.outgoing.size == 1 && microphones().count { it.state == SensorState.ACTIVE } == 1 }
+            switch.assertIsOff()
             bridge.disconnect(board)
             waitFor("off with the connection") { !bridge.microphones.running }
             bridge.stopRecording()
@@ -308,11 +327,24 @@ class AppTest {
                 assertNull("every value in order; ${wrong?.let { "$it of ${pcm.size}: ${pcm.subList(it, minOf(it + 4, pcm.size))} instead of ${FakeSound.value(it)}" }}", wrong)
             }
             tap("Record"); tap("Earlier recordings")
-            waitFor("listed") { ui.onAllNodesWithText("Open").fetchSemanticsNodes().isNotEmpty() }
-            tap("Open")
-            waitFor("opened") { ui.onAllNodesWithText("Share sound as WAV").fetchSemanticsNodes().isNotEmpty() }
-            ui.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Play sound")); shot("session-sound")
+            openRecording(); reach("Share sound as WAV"); reach("Play sound"); shot("session-sound")
         }
+    }
+
+    /** After a second refusal Android answers without asking. A tap must not just do nothing. */
+    @Test fun aRefusedMicrophoneLeadsToTheSettings() = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        waitFor("state") { bridge.state.value.own != null }
+        tap("Sensors and microphones")
+        ui.onNodeWithContentDescription("Built-in microphone, back").performClick()
+        scenario.onActivity { a ->
+            val asked = shadowOf(a).lastRequestedPermission
+            assertTrue(permission.RECORD_AUDIO in asked.requestedPermissions)
+            @Suppress("DEPRECATION") a.onRequestPermissionsResult(asked.requestCode, asked.requestedPermissions, IntArray(asked.requestedPermissions.size) { PackageManager.PERMISSION_DENIED })
+        }
+        question("Allow the microphone"); shot("refused")
+        tap("Open settings")
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(ApplicationProvider.getApplicationContext<TestApp>()).nextStartedActivity.action)
+        assertFalse(bridge.microphones.running)
     }
 
     /** Android ends the whole app if a service is stopped before it went to the foreground. */

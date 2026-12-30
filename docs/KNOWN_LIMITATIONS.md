@@ -9,6 +9,7 @@
   GPIO lines and SPI on Linux, I2C and SPI on the microcontroller itself.
 - 1080p30 is a target. The emulator test used a small picture.
 - Delays, battery use and heat of a phone are unknown.
+- No person who relies on a screen reader, or on large text, has tried the app.
 
 ## By design
 
