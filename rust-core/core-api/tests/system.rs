@@ -395,7 +395,7 @@ fn video_is_refused_on_bluetooth_and_sensors_still_work() {
 /// 20 ms of stereo sound; every value depends on its position.
 fn speak(r: &Rig, id: u32, n: u64) -> Vec<i16> {
     let pcm: Vec<i16> = (n * 960..(n + 1) * 960).flat_map(|f| [(f * 7 % 30_011) as i16, (f * 3 % 29_989) as i16]).collect();
-    r.node.publish_sound(SensorId(id), n * 20_000_000, n * 960, 48_000, pcm.clone()).unwrap();
+    r.node.publish_sound(SensorId(id), n * 20_000_000, n * 960, 48_000, 2, pcm.clone()).unwrap();
     pcm
 }
 
@@ -446,7 +446,7 @@ fn sound_must_continue_its_take() {
     let phone = rig(DeviceKind::Android);
     phone.node.upsert_sensor(microphone(9)).unwrap();
     phone.add_sensor(1);
-    let put = |id, first, rate, n| phone.node.publish_sound(SensorId(id), 0, first, rate, vec![0; n]);
+    let put = |id, first, rate, n| phone.node.publish_sound(SensorId(id), 0, first, rate, 2, vec![0; n]);
     put(9, 0, 48_000, 960).unwrap();
     put(9, 480, 48_000, 960).unwrap();
     put(9, 5000, 48_000, 960).unwrap(); // some was lost
@@ -455,6 +455,7 @@ fn sound_must_continue_its_take() {
     put(9, 0, 16_000, 960).unwrap();
     assert!(put(9, 480, 16_000, 961).is_err(), "half a frame");
     assert!(put(1, 0, 16_000, 960).is_err(), "not a microphone");
+    assert!(phone.node.publish_sound(SensorId(9), 0, 0, 16_000, 1, vec![0; 960]).is_err(), "mono from a stereo microphone");
     assert!(phone.node.publish(SensorId(9), 0, 0, SampleValues::I32(vec![1, 2])).is_err(), "not a sample");
 }
 
@@ -469,6 +470,21 @@ fn sound_is_refused_on_bluetooth_le_and_by_the_phone() {
     let id = pi.node.subscribe(phone.id(), StreamSpec::Sensor { sensor_id: SensorId(9), rate_hz: 48_000.0 }).unwrap();
     wait("refusal", || pi.saw(|e| matches!(e, Event::RequestFailed { request_id, .. } if *request_id == id)));
     assert_eq!(phone.log.demand.lock().unwrap()[&SensorId(9)], None, "a board cannot switch on the microphone");
+}
+
+#[test]
+fn a_microphone_stops_when_the_user_disconnects() {
+    let (phone, pi) = pair();
+    phone.node.upsert_sensor(microphone(9)).unwrap();
+    phone.connect(&pi);
+    phone.node.push_stream(pi.id(), StreamId(9), Some(48_000.0), true).unwrap();
+    let demand = || phone.log.demand.lock().unwrap()[&SensorId(9)];
+    assert_eq!(demand(), Some(48_000.0));
+    phone.node.disconnect(pi.id());
+    assert_eq!(demand(), None);
+    wait("gone", || !pi.node.peers().iter().any(|p| p.state == ConnectionState::Connected));
+    phone.connect(&pi);
+    assert_eq!((demand(), phone.peer(&pi).outgoing.len()), (None, 0), "connecting again must not switch it on");
 }
 
 /// Software from before sound existed could not even read the description.

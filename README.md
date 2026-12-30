@@ -7,7 +7,7 @@ Mobile sensor data
 **SensBridge** connects an Android phone with Raspberry Pis and Arduino UNO Qs:
 
 - sensors in both directions at the same time, from several boards at once
-- live camera from the phone to the boards
+- live camera and all microphones from the phone to the boards
 - recording on demand, independent of streaming
 - encrypted, with a one-time code for pairing
 - over Wi-Fi, with Bluetooth as a fallback for sensors

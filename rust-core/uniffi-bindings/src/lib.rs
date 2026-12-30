@@ -360,13 +360,13 @@ impl SensBridge {
     /// `timestamp_ns` belongs to the first frame, `first_frame` is its position
     /// since the microphone started; 0 begins a new take. Skip positions for
     /// sound that was lost, so that the gap stays visible.
-    pub fn publish_sound(&self, sensor: u32, timestamp_ns: u64, first_frame: u64, rate_hz: u32, pcm: Vec<u8>) -> Res<()> {
+    pub fn publish_sound(&self, sensor: u32, timestamp_ns: u64, first_frame: u64, rate_hz: u32, channels: u8, pcm: Vec<u8>) -> Res<()> {
         let (values, odd) = pcm.as_chunks::<2>();
         if !odd.is_empty() {
             return Err(invalid("sound has an odd number of bytes"));
         }
         let values = values.iter().map(|b| i16::from_le_bytes(*b)).collect();
-        Ok(self.node.publish_sound(SensorId(sensor), timestamp_ns, first_frame, rate_hz, values)?)
+        Ok(self.node.publish_sound(SensorId(sensor), timestamp_ns, first_frame, rate_hz, channels, values)?)
     }
     /// For what was unplugged. A sensor that is only off stays listed.
     pub fn remove_sensor(&self, sensor: u32) -> Res<()> {
@@ -488,7 +488,7 @@ impl SensBridge {
     pub fn export_wav(&self, session: String, stream: Option<StreamRef>, out_dir: String) -> Res<Vec<WavFile>> {
         let only = stream.as_ref().map(key).transpose()?;
         let v = rec::export_wav(self.node.recorder().root(), &session, only, &PathBuf::from(out_dir))?;
-        let one = |f: &rec::WavFile| WavFile { path: f.path.to_string_lossy().into_owned(), key: f.stream.into(), filled_frames: f.filled_frames, frames: f.frames };
+        let one = |f: &rec::WavFile| WavFile { path: f.path.to_string_lossy().into_owned(), key: f.stream.into(), filled_frames: f.filled_frames, frames: f.frames, rate_hz: f.rate_hz };
         Ok(v.iter().map(one).collect())
     }
     /// About `max_points` samples of a recorded sensor, for a chart. For a

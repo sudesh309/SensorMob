@@ -143,6 +143,7 @@ pub struct WavFile {
     pub stream: StreamKey,
     /// Acquisition time of the first frame in the source's clock.
     pub started_ns: u64,
+    pub rate_hz: u32,
     pub frames: u64,
     /// Frames that are silent only because their sound was lost.
     pub filled_frames: u64,
@@ -175,7 +176,6 @@ struct Wav {
     w: BufWriter<File>,
     file: WavFile,
     take: u32,
-    rate: u32,
     channels: u8,
     /// Position after the last frame written.
     next: u64,
@@ -186,7 +186,7 @@ impl Wav {
         // Positions run backwards only if the source itself was restarted.
         let Some(gap) = b.first_frame.checked_sub(self.next) else { return false };
         let bytes = (self.file.frames + gap + b.frames() as u64) * self.channels as u64 * 2;
-        (self.take, self.rate, self.channels) == (b.take, b.rate_hz, b.channels) && gap <= MAX_FILL_SECONDS * self.rate as u64 && bytes < MAX_WAV_BYTES
+        (self.take, self.file.rate_hz, self.channels) == (b.take, b.rate_hz, b.channels) && gap <= MAX_FILL_SECONDS * self.file.rate_hz as u64 && bytes < MAX_WAV_BYTES
     }
     fn push(&mut self, b: &SoundBlock) -> std::io::Result<()> {
         let gap = b.first_frame - self.next;
@@ -200,7 +200,7 @@ impl Wav {
     fn finish(mut self) -> std::io::Result<WavFile> {
         self.w.seek(SeekFrom::Start(0))?;
         let bytes = self.file.frames * self.channels as u64 * 2;
-        self.w.write_all(&wav_header(self.rate, self.channels, bytes as u32))?;
+        self.w.write_all(&wav_header(self.file.rate_hz, self.channels, bytes as u32))?;
         self.w.into_inner().map_err(|e| e.into_error())?.sync_all()?;
         Ok(self.file)
     }
@@ -223,10 +223,10 @@ pub fn export_wav(root: &Path, session: &str, stream: Option<StreamKey>, out: &P
                 }
                 n += 1;
                 let path = out.join(format!("{session}_{}_{}_{n:03}.wav", s.info.key.device_id.short(), s.info.key.stream_id));
-                let file = WavFile { path, stream: s.info.key, started_ns: ts, frames: 0, filled_frames: 0 };
+                let file = WavFile { path, stream: s.info.key, started_ns: ts, rate_hz: b.rate_hz, frames: 0, filled_frames: 0 };
                 let mut w = BufWriter::new(File::create(&file.path)?);
                 w.write_all(&[0; 44])?;
-                wav = Some(Wav { w, file, take: b.take, rate: b.rate_hz, channels: b.channels, next: b.first_frame });
+                wav = Some(Wav { w, file, take: b.take, channels: b.channels, next: b.first_frame });
             }
             Ok(wav.as_mut().expect("just opened").push(&b)?)
         };

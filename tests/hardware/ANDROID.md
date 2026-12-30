@@ -18,3 +18,11 @@ Note model, Android version and sensors.
 | 12 | Incoming call, camera used by another app | camera fault shown, recovers |
 | 13 | Two boards at once | both live, disconnecting one leaves the other |
 | 14 | Android versions: oldest supported, 14, newest | steps 1 to 8 |
+| 15 | List of microphones | note all with *Physical microphones*; compare with the phone's data sheet |
+| 16 | Each microphone alone: rub or tap at its opening | its level moves most; note any *another microphone instead* |
+| 17 | All microphones at once, sent to a board for 10 min | level moves for each; note which ones the phone refuses, and the losses |
+| 18 | Listen on the board (`ffplay` on the sound socket) | understandable, no clicks |
+| 19 | Record 10 min with a click every minute, export WAV | clicks 60 s apart in the file |
+| 20 | USB and Bluetooth headset: plug in and out while running | appears, records, disappears without a crash |
+| 21 | Call while a microphone runs; block microphones in quick settings | *Temporarily unavailable*, afterwards sound again |
+| 22 | Screen off 10 min with a microphone running | no gaps beyond the reported ones |

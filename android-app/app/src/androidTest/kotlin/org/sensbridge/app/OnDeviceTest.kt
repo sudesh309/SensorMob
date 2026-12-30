@@ -4,6 +4,7 @@ import android.Manifest.permission
 import android.hardware.Sensor
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.os.Build
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -13,6 +14,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.JUnit4
+import org.sensbridge.app.device.Microphones
 import org.sensbridge.app.device.exportStandardMp4
 import org.sensbridge.app.device.sensorId
 import org.sensbridge.core.Endpoint
@@ -20,6 +22,7 @@ import org.sensbridge.core.LinkState
 import org.sensbridge.core.RecordMode
 import org.sensbridge.core.RecordState
 import org.sensbridge.core.SavedSession
+import org.sensbridge.core.SensorState
 import org.sensbridge.core.VerifyResult
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -110,6 +113,60 @@ class OnDeviceTest {
             val frames = exportStandardMp4(video.first(), out)
             assertEquals(frames, samplesIn(out))
             report("camera ${camera.label} ${camera.sizes}: ${s.streams.single().records} frames, exported $frames, ${out.length()} bytes")
+        }
+    }
+
+    @Test fun recordsEveryMicrophone() {
+        instrumentation.uiAutomation.grantRuntimePermission(app.packageName, permission.RECORD_AUDIO)
+        waitFor("sensors") { bridge.state.value.own != null }
+        val all = bridge.state.value.own!!.sensors.filter { Microphones.isMicrophone(it.id) }
+        assumeTrue(all.isNotEmpty())
+        ActivityScenario.launch(MainActivity::class.java).use {
+            for (m in all) for (rate in setOf(m.discreteRatesHz.first(), m.discreteRatesHz.last())) {
+                bridge.enableSensor(m.id, rate)
+                waitFor("microphone on") { bridge.enabledRate(m.id) == rate }
+                val s = record(RecordMode.SENSOR_ONLY) { (bridge.state.value.recording?.streams?.firstOrNull()?.records ?: 0u) >= 150u }
+                assertTrue(ask { verifyRecording(s.name) }.intact)
+                val wav = ask { exportWav(s.name, null, File(app.cacheDir, "test").path) }.single()
+                val pcm = File(wav.path).readBytes()
+                val level = ask { loadSeries(s.name, s.streams.single().key, 100u) }.values.max()
+                val now = bridge.state.value.own!!.sensors.single { it.id == m.id }
+                val seconds = wav.frames.toDouble() / wav.rateHz.toDouble()
+                report("${m.name}: $rate Hz, ${now.channels}, $seconds s, by the clock ${s.streams.single().durationMs} ms, silent ${wav.filledFrames}, loudest $level dB, note ${now.error}, ${bridge.microphones.facts(m.id)}")
+                assertEquals(rate, wav.rateHz.toDouble(), 0.0)
+                assertEquals(44 + wav.frames.toInt() * now.channels.size * 2, pcm.size)
+                // The last block is not part of the time between first and last.
+                assertEquals("speed", s.streams.single().durationMs.toDouble() / 1000, seconds - 0.02, 0.05)
+                bridge.enableSensor(m.id, null)
+                waitFor("microphone off") { !bridge.microphones.running }
+            }
+        }
+    }
+
+    /** Android delivers zeros while the user has blocked microphones. They must not be taken for silence. */
+    @Test fun aBlockedMicrophoneIsReported() {
+        assumeTrue(Build.VERSION.SDK_INT >= 31)
+        instrumentation.uiAutomation.grantRuntimePermission(app.packageName, permission.RECORD_AUDIO)
+        waitFor("sensors") { bridge.state.value.own != null }
+        val m = bridge.state.value.own!!.sensors.firstOrNull { Microphones.isMicrophone(it.id) }
+        assumeNotNull(m)
+        fun state() = bridge.state.value.own!!.sensors.single { it.id == m!!.id }
+        fun block(on: Boolean) = instrumentation.uiAutomation.executeShellCommand("cmd sensor_privacy ${if (on) "enable" else "disable"} 0 microphone").close()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            bridge.enableSensor(m!!.id, m.discreteRatesHz.first())
+            waitFor("active") { state().state == SensorState.ACTIVE }
+            try {
+                block(true)
+                waitFor("reported", 20) { state().state == SensorState.TEMPORARILY_UNAVAILABLE }
+                report("blocked: ${state().error}")
+                Thread.sleep(500)
+                val last = bridge.live.series(LiveValues.OWN, m.id).snapshot().times.last()
+                Thread.sleep(1000)
+                assertEquals("no invented silence", last, bridge.live.series(LiveValues.OWN, m.id).snapshot().times.last())
+            } finally {
+                block(false)
+            }
+            waitFor("active again", 20) { state().state == SensorState.ACTIVE }
         }
     }
 

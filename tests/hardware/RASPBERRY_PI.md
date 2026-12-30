@@ -13,4 +13,5 @@
 | 9 | Fill the card to the reserve while recording | ends as `stopped_storage_low`, verifies intact |
 | 10 | Bluetooth classic, then low energy, with the app | pairing and sensors work, video is refused |
 | 11 | 24 h with all sensors | memory stable, no restarts |
-| 12 | `systemd-analyze security sensbridge`, journal | no denied device access |
+| 12 | During step 7, `ffplay unix:/run/sensbridge/sound-....sock` | two clean tones, no clicks |
+| 13 | `systemd-analyze security sensbridge`, journal | no denied device access |

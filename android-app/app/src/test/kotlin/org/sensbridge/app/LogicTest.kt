@@ -2,6 +2,7 @@ package org.sensbridge.app
 
 import android.app.Application
 import android.hardware.Sensor
+import android.media.AudioDeviceInfo
 import android.util.Range
 import android.util.Size
 import org.junit.Assert.*
@@ -9,11 +10,19 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.sensbridge.app.device.Microphones
+import org.sensbridge.app.device.PhoneSensors
+import org.sensbridge.app.device.SoundClock
 import org.sensbridge.app.device.clockOffset
 import org.sensbridge.app.device.fpsRange
 import org.sensbridge.app.device.layoutOf
+import org.sensbridge.app.device.levels
+import org.sensbridge.app.device.microphoneId
+import org.sensbridge.app.device.microphoneName
 import org.sensbridge.app.device.pickSize
 import org.sensbridge.app.device.sensorId
+import org.sensbridge.app.device.soundChannels
+import org.sensbridge.app.device.soundRates
 import org.sensbridge.app.device.uprightRotation
 import org.sensbridge.core.SampleBlock
 import java.io.ByteArrayInputStream
@@ -80,5 +89,54 @@ class LogicTest {
             assertEquals("hello", it.readBytes().decodeToString())
             assertNull(it.nextEntry)
         }
+    }
+
+    @Test fun microphoneIdsAreStableAndDistinct() {
+        val mic = AudioDeviceInfo.TYPE_BUILTIN_MIC
+        val bottom = microphoneId(mic, "bottom", "Phone", setOf())
+        assertEquals(bottom, microphoneId(mic, "bottom", "Phone", setOf()))
+        assertNotEquals(bottom, microphoneId(mic, "back", "Phone", setOf()))
+        assertNotEquals("two that cannot be told apart", bottom, microphoneId(mic, "bottom", "Phone", setOf(bottom)))
+        val usb = AudioDeviceInfo.TYPE_USB_DEVICE
+        assertEquals("another socket", microphoneId(usb, "card=1;device=0", "Mic", setOf()), microphoneId(usb, "card=2;device=0", "Mic", setOf()))
+        assertTrue(listOf(bottom, microphoneId(255, "", "", setOf())).all { Microphones.isMicrophone(it) && it < 0x7f000000u })
+        assertFalse(Microphones.isMicrophone(PhoneSensors.LOCATION) || Microphones.isMicrophone(sensorId(Sensor.TYPE_ACCELEROMETER, 0)))
+    }
+
+    @Test fun microphonesAreNamedAndUsedAsAndroidReports() {
+        assertEquals("Built-in microphone, bottom", microphoneName(AudioDeviceInfo.TYPE_BUILTIN_MIC, "bottom", "Pixel"))
+        assertEquals("USB microphone, Blue Yeti", microphoneName(AudioDeviceInfo.TYPE_USB_DEVICE, "card=1", "Blue Yeti"))
+        assertEquals(listOf(16_000, 48_000), soundRates(listOf(48_000, 16_000, 48_000, 384_000)) { true })
+        assertEquals("not restricted", listOf(8_000, 16_000), soundRates(listOf()) { it < 20_000 })
+        assertEquals("guaranteed by Android", listOf(44_100), soundRates(listOf()) { false })
+        assertEquals(4, soundChannels(listOf(1, 2, 4, 16), false))
+        assertEquals(2, soundChannels(listOf(), true))
+        assertEquals(1, soundChannels(listOf(), false))
+    }
+
+    @Test fun soundClockFindsLostSound() {
+        val c = SoundClock(48_000)
+        val ms = 1_000_000L
+        // Android knows the time of an earlier frame; it wavers a little.
+        assertEquals(SoundClock.At(0, 1000 * ms), c.next(960, 0, 1000 * ms, 1030 * ms))
+        assertEquals(SoundClock.At(960, 1023 * ms), c.next(960, 480, 1013 * ms, 1050 * ms))
+        assertTrue(c.measured)
+        // 100 ms were discarded: 143 is where the next frame should have been.
+        assertEquals(SoundClock.At(1920 + 4800, 1143 * ms), c.next(960, 1920, 1143 * ms, 1170 * ms))
+        assertEquals(SoundClock.At(2880 + 4800, 1163 * ms), c.next(960, 1920, 1143 * ms, 1190 * ms))
+        // Without the time there is an estimate that goes on evenly.
+        assertEquals(SoundClock.At(3840 + 4800, 1183 * ms), c.next(960, null, 0, 1300 * ms))
+        assertFalse(c.measured)
+        assertEquals("back from an estimate is no loss", SoundClock.At(4800 + 4800, 1290 * ms), c.next(960, 4800, 1290 * ms, 1320 * ms))
+        assertEquals("first block ended now", SoundClock.At(0, 980 * ms), SoundClock(48_000).next(960, null, 0, 1000 * ms))
+    }
+
+    @Test fun levelIsRelativeToFullScale() {
+        val half = byteArrayOf(0, 0x40)
+        val stereo = ByteArray(400) { if (it % 4 < 2) half[it % 4] else 0 }
+        val l = levels(stereo, 2)
+        assertEquals(-6.02, l[0], 0.01)
+        assertEquals("silence has a floor", -120.0, l[1], 0.0)
+        assertEquals(0.0, levels(byteArrayOf(0, 0x80.toByte()), 1)[0], 0.0)
     }
 }

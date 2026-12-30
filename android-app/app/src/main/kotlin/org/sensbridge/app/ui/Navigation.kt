@@ -47,7 +47,7 @@ private val tabs = listOf(
 
 private val titles = mapOf(
     "home" to "SensBridge", "devices" to "Devices", "find" to "Find devices", "device/{id}" to "Device",
-    "sensors" to "Phone sensors", "sensor/{device}/{id}" to "Sensor", "live" to "Live", "camera" to "Camera",
+    "sensors" to "Sensors and microphones", "sensor/{device}/{id}" to "Sensor", "live" to "Live", "camera" to "Camera",
     "record" to "Recording", "history" to "Recordings", "session/{name}" to "Recording", "settings" to "Settings",
     "security" to "Security and pairing", "diagnostics" to "Diagnostics",
 )

@@ -1,6 +1,7 @@
 package org.sensbridge.app.ui
 
 import android.content.Intent
+import android.media.MediaPlayer
 import android.net.Uri
 import android.widget.MediaController
 import android.widget.VideoView
@@ -23,8 +24,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -47,6 +50,7 @@ import org.sensbridge.app.device.exportStandardMp4
 import org.sensbridge.app.zipDirectory
 import org.sensbridge.core.*
 import java.io.File
+import java.io.IOException
 import java.text.DateFormat
 import java.util.Date
 
@@ -61,7 +65,7 @@ private fun RecordMode.label() = when (this) {
     RecordMode.UPLINK -> "This phone"
     RecordMode.DOWNLINK -> "Received"
     RecordMode.BIDIRECTIONAL -> "Both"
-    RecordMode.SENSOR_ONLY -> "Sensors only"
+    RecordMode.SENSOR_ONLY -> "Sensors and sound"
     RecordMode.CAMERA_ONLY -> "Camera only"
     RecordMode.FULL -> "Everything"
     RecordMode.SELECTED -> "Selected"
@@ -225,6 +229,15 @@ fun SessionScreen(b: Bridge, name: String, back: () -> Unit) {
                 TextButton({
                     work {
                         exports.deleteRecursively()
+                        val wav = exportWav(name, null, exports.path)
+                        val silent = wav.sumOf { it.filledFrames.toDouble() / it.rateHz.toDouble() }
+                        if (silent > 0) b.messages.tryEmit("${number(silent)} s of sound were lost and are silent in the files.")
+                        withContext(Dispatchers.Main) { share(wav.map { File(it.path) }, "audio/wav") }
+                    }
+                }, enabled = !busy && x.streams.any { it.sound && it.records > 0u }) { Text("Share sound as WAV") }
+                TextButton({
+                    work {
+                        exports.deleteRecursively()
                         exports.mkdirs()
                         val out = x.streams.flatMap { it.videoFiles }.map { v -> File(exports, "${name}_${File(v).name}").also { exportStandardMp4(File(v), it) } }
                         withContext(Dispatchers.Main) { share(out, "video/mp4") }
@@ -238,11 +251,13 @@ fun SessionScreen(b: Bridge, name: String, back: () -> Unit) {
         items(x.streams, { "${it.key.device}-${it.key.stream}" }) { st ->
             Section("${st.deviceName}: ${st.title}") {
                 if (st.simulated) Problem("Simulated: these are not measurements.")
-                Fact("Stored", "${st.records}")
-                if (st.missing > 0u) Fact("Lost on the network", "${st.missing}")
-                if (st.dropped > 0u) Fact("Not stored", "${st.dropped}")
+                Fact("Stored", if (st.sound) duration(st.durationMs) else "${st.records}")
+                val pieces = if (st.sound) " pieces of 20 ms" else ""
+                if (st.missing > 0u) Fact("Lost on the network", "${st.missing}$pieces")
+                if (st.dropped > 0u) Fact("Not stored", "${st.dropped}$pieces")
                 st.error?.let { Problem(it) }
                 if (st.unit != null) RecordedChart(b, name, st)
+                if (st.sound && st.records > 0u) SoundPlayback(b, name, st)
                 st.videoFiles.forEach { Playback(File(it)) }
             }
         }
@@ -257,7 +272,53 @@ private fun RecordedChart(b: Bridge, session: String, st: SavedStream) {
     val n = d.channels.toInt()
     val rows = remember(d) { List(d.timestampsNs.size) { i -> DoubleArray(n) { d.values[i * n + it] } } }
     LineChart(remember(d) { LongArray(d.timestampsNs.size) { d.timestampsNs[it].toLong() } }, rows, st.channels)
-    if (st.records > d.timestampsNs.size.toULong()) Hint("Shows a selection; short peaks may be invisible. The CSV export has every value.")
+    if (st.records > d.timestampsNs.size.toULong()) Hint(if (st.sound) "Loudness in dB; shows a selection." else "Shows a selection; short peaks may be invisible. The CSV export has every value.")
+}
+
+/** Plays every piece of sound of the stream, one after another. */
+@Composable
+private fun SoundPlayback(b: Bridge, session: String, st: SavedStream) {
+    val context = LocalContext.current
+    val dir = remember { File(context.cacheDir, "listen") }
+    var files by remember { mutableStateOf<List<String>?>(null) }
+    var n by remember { mutableIntStateOf(0) }
+    var preparing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    val now = files?.getOrNull(n)
+    DisposableEffect(now) {
+        val player = now?.let { path ->
+            MediaPlayer().apply {
+                setOnCompletionListener { n++ }
+                setOnErrorListener { _, _, _ -> error = true; files = null; true }
+                try {
+                    setDataSource(path)
+                    prepare()
+                    start()
+                } catch (_: IOException) {
+                    error = true
+                    files = null
+                }
+            }
+        }
+        onDispose { player?.release() }
+    }
+    DisposableEffect(Unit) { onDispose { dir.deleteRecursively() } }
+    if (error) Problem("This phone cannot play the sound.")
+    if (now != null) TextButton({ files = null }) { Text("Stop" + if (files!!.size > 1) ", part ${n + 1} of ${files!!.size}" else "") }
+    else TextButton({
+        preparing = true
+        error = false
+        b.act {
+            try {
+                dir.deleteRecursively()
+                val made = exportWav(session, st.key, dir.path).map { it.path }
+                n = 0
+                files = made
+            } finally {
+                preparing = false
+            }
+        }
+    }, enabled = !preparing) { Text("Play sound") }
 }
 
 @Composable

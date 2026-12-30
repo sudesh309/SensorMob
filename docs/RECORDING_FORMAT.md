@@ -11,7 +11,7 @@ streaming or acquisition: starting or stopping it changes neither.
 | Uplink | what the recording device acquires itself |
 | Downlink | what it receives |
 | Bidirectional, Full | everything (currently the same selection) |
-| Sensor only / Camera only | one kind of data |
+| Sensor only / Camera only | sensors and microphones / video |
 | Selected | the devices or streams you name |
 
 Naming devices or streams also narrows down the other modes.
@@ -22,6 +22,7 @@ Naming devices or streams also narrows down the other modes.
 session_2026_001/
   manifest.json
   devices/<kind>/<device>/sensors/sensor_00001_name.sbr
+  devices/<kind>/<device>/microphone/sound_2114977793_name.sbr
   devices/<kind>/<device>/camera/camera_0_000.mp4
   devices/arduino_uno_q/<device>/{linux_sensors,stm32_sensors}/...
   indexes/<device>_camera_0.frames.sbr
@@ -48,14 +49,16 @@ relations, and for every stream: full sensor description, files with checksums,
 **`.sbr`** — append-only, every chunk with its own checksum:
 
 ```
-file  = "SBREC" 00 00 01   u32 length  JSON metadata  u32 crc32   chunk*
+file  = "SBREC" 00 00 version   u32 length  JSON metadata  u32 crc32   chunk*
 chunk = "SBCH"  u8 kind  u8[3] 0  u32 payload_length  u32 count
         u64 first_sequence  u64 first_timestamp_ns  payload  u32 crc32
 ```
 
 Kind 1 holds a sensor batch exactly as in [PROTOCOL.md](PROTOCOL.md). Kind 2
 holds `{u64 sequence  u64 timestamp_ns  u32 size  u8 keyframe  u8 segment}` per
-video frame: the exact capture times, which MP4 cannot express.
+video frame: the exact capture times, which MP4 cannot express. Kind 3 holds a block of
+sound exactly as in the network protocol. The version is 2 for files with sound
+and 1 for all others; the manifest has version 2, and version 1 is still read.
 
 **Video** — H.264 in fragmented MP4, playable while incomplete. A change of
 resolution, or a new encoder configuration, begins a new file. After lost frames
@@ -89,3 +92,8 @@ sha256sum -c checksums/SHA256SUMS
 Run it inside the session directory. The app exports CSV, one file per sensor:
 `sequence, timestamp_ns, recorder_time_ns, accuracy, channels...`. Video opens
 in any player.
+
+Sound is exported as WAV, one file per start of a microphone. Where sound was
+lost the file contains **silence of the same length**, so that the rest stays in
+time; the app says how much that is. A gap of more than a minute begins a new
+file.

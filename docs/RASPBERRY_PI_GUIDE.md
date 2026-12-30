@@ -68,7 +68,8 @@ Enter the code in the app. It works once and expires.
 ## Bluetooth
 
 Set `classic = true` or `low_energy = true` under `[bluetooth]` and restart. It
-carries sensors and control, no video. BlueZ must be running.
+carries sensors and control, no video. Sound needs `classic`; with `low_energy` it is
+refused. BlueZ must be running.
 
 ## Firewall
 

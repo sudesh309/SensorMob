@@ -676,7 +676,7 @@ fn interrupted_sound_is_recovered() {
     let f = find(&crashed, ".sbr");
     let data = std::fs::read(&f).unwrap();
     std::fs::write(&f, &data[..data.len() - 7]).unwrap();
-    assert_eq!(recover_sessions(&crashed, None).unwrap(), [n.clone()]);
+    assert_eq!(recover_sessions(&crashed, None).unwrap(), std::slice::from_ref(&n));
     let v = verify_session(&crashed, &n).unwrap();
     assert!(v.is_intact(), "{v:?}");
     let m = Manifest::load(&crashed.join(&n)).unwrap();

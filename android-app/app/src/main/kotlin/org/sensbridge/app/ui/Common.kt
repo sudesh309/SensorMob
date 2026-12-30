@@ -200,6 +200,7 @@ fun SensorState.label() = when (this) {
     SensorState.FAULTED -> "Faulted"
 }
 
+val SensorInfo.isMicrophone get() = kind == SensorType.Microphone
 fun SensorInfo.title() = if (simulated) "$name (simulated)" else name
 val SensorInfo.usable get() = state != SensorState.UNSUPPORTED
 
@@ -210,4 +211,8 @@ fun SensorInfo.rateChoices(): List<Double> {
     val steps = listOf(0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 25.0, 50.0, 100.0, 200.0, 400.0)
     return (steps.filter { it >= (minRateHz ?: 0.0) && it < max } + max).distinct()
 }
-fun SensorInfo.defaultRate() = rateChoices().let { r -> r.lastOrNull { it <= 10 } ?: r.first() }
+/** For a microphone: enough for speech at a third of the data of 48 kHz. */
+fun SensorInfo.defaultRate() = rateChoices().let { r ->
+    if (isMicrophone) r.firstOrNull { it >= 16_000 } ?: r.last() else r.lastOrNull { it <= 10 } ?: r.first()
+}
+fun rateLabel(hz: Double) = "${number(hz).trimEnd('0').trimEnd('.', ',')} Hz"

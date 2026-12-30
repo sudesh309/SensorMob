@@ -129,7 +129,7 @@ fn the_whole_path_from_pairing_to_recovery() {
     let mut speak = |rate: u32, first: bool| {
         n = if first { 0 } else { n + 1 };
         let pcm = (0..1920).map(|i| (n * 1920 + i) as i16).collect();
-        phone.node.publish_sound(SensorId(2), now_ns(), n * 960, rate, pcm).unwrap();
+        phone.node.publish_sound(SensorId(2), now_ns(), n * 960, rate, 2, pcm).unwrap();
         std::thread::sleep(Duration::from_millis(20));
     };
     speak(48_000, true);

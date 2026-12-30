@@ -520,6 +520,7 @@ pub struct WavFile {
     /// Frames that are silent only because their sound was lost.
     pub filled_frames: u64,
     pub frames: u64,
+    pub rate_hz: u32,
 }
 
 /// Samples of one stream, oldest first. `values` holds all channels of the

@@ -303,8 +303,14 @@ impl Node {
         lock(&self.0.peers).entry(device).or_default().supervisor = Some(sup);
         Ok(())
     }
+    /// Also ends what was sent to the device: a microphone must not stay on for
+    /// a device that the user has disconnected.
     pub fn disconnect(&self, device: DeviceId) {
         self.0.disconnect(device, ByeReason::UserRequest);
+        if let Some(p) = lock(&self.0.peers).get_mut(&device) {
+            p.pushes.clear();
+        }
+        self.0.release_peer_demands(device, |d| matches!(d, Demand::Push(_)));
     }
 
     // ---- local capabilities and data ------------------------------------------
@@ -365,17 +371,19 @@ impl Node {
     /// the acquisition time of the first frame, `first_frame` its position since
     /// the microphone started; 0 begins a new take. Skip positions for sound
     /// that was lost, so that the gap stays visible.
-    pub fn publish_sound(&self, id: SensorId, timestamp_ns: u64, first_frame: u64, rate_hz: u32, pcm: Vec<i16>) -> Result<(), CoreError> {
+    pub fn publish_sound(&self, id: SensorId, timestamp_ns: u64, first_frame: u64, rate_hz: u32, channels: u8, pcm: Vec<i16>) -> Result<(), CoreError> {
         let stream = StreamId::for_sensor(id);
         let p = self.0.publisher(stream).ok_or(sb_registry::RegistryError::UnknownSensor(id))?;
         let mut p = lock(&p);
-        let Some((DataType::I16, channels)) = p.shape else { return Err(CoreError::Invalid("not a microphone")) };
+        if p.shape != Some((DataType::I16, channels as usize)) {
+            return Err(CoreError::Invalid("not a microphone with this number of channels"));
+        }
         let (take, rate, next) = p.take;
         let new = first_frame == 0;
         if !new && (rate != rate_hz || first_frame < next) {
             return Err(CoreError::Invalid("sound does not continue the current take"));
         }
-        let b = SoundBlock { rate_hz, channels: channels as u8, take: if new { take.wrapping_add(1) } else { take }, first_frame, pcm };
+        let b = SoundBlock { rate_hz, channels, take: if new { take.wrapping_add(1) } else { take }, first_frame, pcm };
         b.validate()?;
         p.take = (b.take, rate_hz, first_frame + b.frames() as u64);
         let seq = p.next_seq;

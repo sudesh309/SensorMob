@@ -1,7 +1,7 @@
 # User guide
 
 SensBridge connects your phone with Raspberry Pis and Arduino UNO Qs. Sensors go
-in both directions, the camera goes to the boards, and you can record.
+in both directions, camera and microphones go to the boards, and you can record.
 
 Three things are independent of each other: whether a sensor **runs**, whether it
 is **sent**, and whether it is **recorded**.
@@ -24,9 +24,30 @@ shows the values. Several boards can be connected at once.
 
 ## Send phone sensors
 
-Switch them on under *Phone sensors sent to this device*. Android asks for
-permission when you choose the location. *Phone sensors* on the home page is for
-using a sensor only on the phone and for choosing its rate.
+Open the device's page and switch them on under *Sent from this phone*. Android
+asks for permission when you choose the location or a microphone. *Sensors and
+microphones* on the home page is for using a sensor only on the phone and for
+choosing its rate.
+
+## Microphones
+
+*Home*, *Sensors and microphones*: the microphones are at the top, each with its
+own switch. Microphones that you plug in, or in a connected Bluetooth headset,
+appear by themselves. While one is on, you see how loud it is.
+
+- **To a board**: device page, *Sent from this phone*, one switch for each
+  microphone. This needs Wi-Fi or Bluetooth Classic.
+- **Rate**: *Details and rate*. 16000 Hz is enough for speech; 44100 or 48000 Hz
+  is better for music and noise, and three times as much data.
+- **Record and listen**: like a sensor. The page of a recording plays the sound
+  and shares it as WAV.
+
+*Physical microphones* on the details page tells what is inside: many phones
+combine several microphones into one or two that apps can use. Whether several
+microphones deliver at the same time depends on the phone. If Android takes
+another one than you chose, or silences it because of a call, the app says so.
+
+*Disconnect* on a device's page also ends everything sent to that device.
 
 ## Camera
 
@@ -40,13 +61,13 @@ bitrate goes down by itself.
 *Record*, *Start recording*. This stores what is running and switches nothing
 on. Choose beforehand:
 
-- **What to store**: this phone, received data, both, only sensors, only the
-  camera, everything, or selected streams.
+- **What to store**: this phone, received data, both, only sensors and sound,
+  only the camera, everything, or selected streams.
 - **From which devices**: without a choice, all.
 
 After stopping, the app reads the recording back and says whether it is intact.
 *Recordings* lists everything; there you can check, play, export and delete.
-CSV files open in any spreadsheet, video in any player.
+CSV files open in any spreadsheet, video and WAV files in any player.
 
 Recording is off after every start of the app.
 

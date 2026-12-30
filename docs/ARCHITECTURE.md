@@ -92,7 +92,7 @@ lost is counted where it is lost.
 
 | Queue full | What gives way |
 |---|---|
-| Sending | control, sensors and video each have their own limit. Video loses old frames up to the next keyframe, sensors lose the oldest batches; control is never dropped, a full control queue ends the session |
+| Sending | control, sensors, sound and video each have their own limit and go in this order. Video loses old frames up to the next keyframe, sensors and sound lose the oldest; control is never dropped, a full control queue ends the session |
 | Recording | new data; counted as `dropped` |
 | Bridge consumer | whole batches; reported to it |
 
@@ -100,11 +100,20 @@ lost is counted where it is lost.
 
 `connect` stands until `disconnect`. The core tries the given ways in order
 (Wi-Fi, then Bluetooth), waits longer after each failure (0.25 to 15 s), and
-restores subscriptions afterwards. While on Bluetooth it retries Wi-Fi every
+restores subscriptions afterwards. `disconnect` ends what was sent to the device, so
+that no microphone stays on for it. While on Bluetooth it retries Wi-Fi every
 20 s and switches only once the new session works. A link without any valid
 record for 6 s is dead.
 
 Video is sent only over Wi-Fi. Its bitrate follows measured losses and queueing.
+Sound is sent over Wi-Fi and Bluetooth Classic, always uncompressed.
+
+## Sound
+
+A microphone is a sensor whose data are blocks of PCM instead of samples: same
+switches, same rules about who may start it
+([ADR 15](ADR/0015-microphones-are-sensors-with-their-own-data.md)). Boards offer
+what arrives on a local socket ([SENSOR_BRIDGE_PROTOCOL.md](SENSOR_BRIDGE_PROTOCOL.md)).
 
 ## Clocks
 
@@ -116,7 +125,7 @@ the relation. Latency figures include that uncertainty.
 
 ## Capability registry
 
-Each device describes its sensors and cameras; peers mirror this. A change
+Each device describes its sensors, microphones and cameras; peers mirror this. A change
 raises `capability_version`, and older updates are ignored.
 
 | State | Meaning |

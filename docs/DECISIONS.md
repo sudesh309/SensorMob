@@ -16,3 +16,4 @@
 | 12 | [External programs over JSON lines](ADR/0012-external-programs-over-json-lines.md) |
 | 13 | [The phone always connects](ADR/0013-the-phone-always-connects.md) |
 | 14 | [Signing separate from building](ADR/0014-signing-separate-from-building.md) |
+| 15 | [Microphones are sensors with their own data](ADR/0015-microphones-are-sensors-with-their-own-data.md) |

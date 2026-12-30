@@ -5,7 +5,8 @@
 //!   sb-phone-sim STATE_DIR watch ADDRESS SECONDS [RATE_HZ]
 //!
 //! `watch` subscribes to every sensor of the device, sends a SIMULATED
-//! accelerometer the other way and prints what arrived.
+//! accelerometer and a SIMULATED microphone (440 Hz left, 880 Hz right) the
+//! other way and prints what arrived.
 
 use sb_core::now_ns;
 use sb_phone_sim::Phone;
@@ -80,9 +81,22 @@ fn watch(dir: &str, at: &str, secs: &str, hz: &str) -> Res {
         p.subscribe(id, s.sensor_id, hz)?;
     }
     p.node.push_stream(id, StreamId(1), Some(100.0), true)?;
-    let end = Instant::now() + Duration::from_secs(secs);
-    while Instant::now() < end {
+    p.add_microphone()?;
+    let hears = p.node.push_stream(id, StreamId(2), Some(48_000.0), true);
+    match &hears {
+        Ok(()) => println!("sending sound; its socket is sound-{}-2.sock", p.node.device_id().short()),
+        Err(e) => println!("no sound is sent: {e}"),
+    }
+    let start = Instant::now();
+    let mut frame = 0;
+    while start.elapsed() < Duration::from_secs(secs) {
         let t = now_ns();
+        while hears.is_ok() && frame < start.elapsed().as_millis() as u64 * 48 {
+            let tone = |f: u64, hz: f64| ((f as f64 / 48_000.0 * hz * std::f64::consts::TAU).sin() * 8192.0) as i16;
+            let pcm = (frame..frame + 960).flat_map(|f| [tone(f, 440.0), tone(f, 880.0)]).collect();
+            p.node.publish_sound(SensorId(2), t, frame, 48_000, 2, pcm)?;
+            frame += 960;
+        }
         let x = (t as f64 * 1e-9).sin() as f32;
         p.node.publish(SensorId(1), t, 3, SampleValues::F32(vec![x, -x, 9.81]))?;
         std::thread::sleep(Duration::from_millis(10));

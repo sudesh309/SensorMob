@@ -14,6 +14,7 @@ journalctl -u sensbridge -e
 | Cannot connect by address | `systemctl status sensbridge`; firewall for TCP and UDP 47801 |
 | Code is refused | It works once and expires. Run `pair` again. After several wrong attempts a new code is needed |
 | Worked before, now refused | Board or phone was reinstalled: unpair on both sides and pair again |
+| Microphone cannot be sent | *Too slow*: connected over Bluetooth LE. *Too old*: update the software on the board |
 | Connected, but no video | Video needs Wi-Fi and UDP 47801. Switched on for this device on the camera page? |
 | Connection drops when the screen is off | Exclude SensBridge from battery optimization |
 | Bluetooth finds nothing | `classic` or `low_energy` set on the board and the service restarted? `bluetoothctl show` must say *Powered: yes* |
@@ -27,6 +28,10 @@ journalctl -u sensbridge -e
 | Values are wrong | Compare byte order, sign, shift and scale with the data sheet |
 | *Temporarily unavailable* | The program or microcontroller behind it does not answer; it returns by itself |
 | Lower rate than chosen | *Live* shows the measured rate. Android limits rates and may round them |
+| Microphone missing | The app lists what Android offers; see *Physical microphones* on the details page. Plugged-in ones need an adapter that supports sound input |
+| Microphone does not start | Permission in Android's settings for SensBridge? In use by another app? |
+| Microphone *Temporarily unavailable* | A call or another app uses it, or microphones are blocked in Android's quick settings |
+| *Android records from another microphone instead* | This phone cannot select it, often while another one runs. Switch the other one off |
 | Marked as simulated | It is generated: `simulated = true` or a producer that says so |
 
 ## UNO Q
