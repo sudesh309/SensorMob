@@ -76,8 +76,10 @@ class Microphones(private val context: Context, private val sink: MicrophoneSink
     private fun update() {
         val before = inputs.toMap()
         val now = scan()
-        before.keys.filter { it !in now }.forEach { inputs.remove(it); sink.gone(it) }
-        now.filter { (id, i) -> before[id]?.info != i.info }.values.forEach { sink.listed(it.info) }
+        fun same(id: UInt) = before[id]?.device?.id == now[id]?.device?.id
+        // Plugged out and in again it has the same id here, but what records from it is dead.
+        before.keys.filterNot(::same).forEach { if (it !in now) inputs.remove(it); sink.gone(it) }
+        now.filterNot { same(it.key) }.values.forEach { sink.listed(it.info) }
     }
 
     @Synchronized
@@ -238,7 +240,7 @@ class Microphones(private val context: Context, private val sink: MicrophoneSink
             } catch (_: IllegalStateException) { // reported below
             }
             if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-                record.release()
+                close()
                 throw SensorControlException.Failed("Android did not start the microphone; another app may be using it")
             }
             start()
@@ -280,9 +282,13 @@ class Microphones(private val context: Context, private val sink: MicrophoneSink
             } catch (e: RuntimeException) { // would otherwise end the whole app
                 tell(SensorState.FAULTED, "recording ended: ${e.message ?: e}")
             } finally {
-                if (Build.VERSION.SDK_INT >= 29) record.unregisterAudioRecordingCallback(callback!!)
-                record.release()
+                close()
             }
+        }
+
+        private fun close() {
+            if (Build.VERSION.SDK_INT >= 29) record.unregisterAudioRecordingCallback(callback!!)
+            record.release()
         }
 
         /** The callback only reports changes, not how things were at the start. */

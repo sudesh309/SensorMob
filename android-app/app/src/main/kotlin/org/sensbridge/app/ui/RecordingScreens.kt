@@ -182,7 +182,7 @@ fun HistoryScreen(b: Bridge, go: (String) -> Unit) {
 @Composable
 fun SessionScreen(b: Bridge, name: String, back: () -> Unit) {
     val context = LocalContext.current
-    var version by remember { mutableStateOf(0) }
+    var version by remember { mutableIntStateOf(0) }
     val session by produceState<SavedSession?>(null, name, version) { b.act { value = recordings().find { it.name == name } }.join() }
     var verified by remember { mutableStateOf<VerifyResult?>(null) }
     var busy by remember { mutableStateOf(false) }

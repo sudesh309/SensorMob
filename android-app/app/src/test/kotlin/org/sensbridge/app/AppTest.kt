@@ -260,7 +260,14 @@ class AppTest {
         allowMicrophone()
         bridge.enableSensor(id, 48_000.0)
         waitFor("sound") { bridge.live.series(LiveValues.OWN, id).snapshot().values.size > 3 }
-        shadowOf(audio).removeInputDevice(usb, true)
+        // In another socket Android gives it another number; here it stays the same microphone.
+        val again = microphone("DEVICE_IN_USB_DEVICE", 8, "card=2;device=0", "Studio")
+        shadowOf(audio).setInputDevices(audio.getDevices(AudioManager.GET_DEVICES_INPUTS).filter { it.id != 7 })
+        shadowOf(audio).addInputDevice(again, true)
+        waitFor("the old recording ended") { !bridge.microphones.running && microphones().any { it.id == id && it.state == SensorState.AVAILABLE } }
+        bridge.enableSensor(id, 48_000.0)
+        waitFor("runs again") { bridge.microphones.running && bridge.enabledRate(id) == 48_000.0 }
+        shadowOf(audio).removeInputDevice(again, true)
         waitFor("unplugged") { microphones().size == 2 && !bridge.microphones.running }
         assertNull(bridge.enabledRate(id))
     }

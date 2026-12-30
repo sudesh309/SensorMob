@@ -1,15 +1,17 @@
 # Test and validation report
 
-2026-12-29, version 0.1.0. **No test ran on a physical phone, Raspberry Pi or
+2026-12-30, version 0.1.0. **No test ran on a physical phone, Raspberry Pi or
 UNO Q.** All readings were generated or came from the emulator.
 
 ## Results
 
 | Level | What | Result |
 |---|---|---|
-| Host | `cargo test --workspace` | 134 passed |
+| Host | `cargo test --workspace` | 147 passed |
 | Host | Kotlin bindings on the JVM with a real daemon | 3 passed |
-| Host | App tests (Robolectric) with the real core and a real daemon | 11 passed |
+| Host | App tests (Robolectric) with the real core and a real daemon | 17 passed |
+| Host | generated tones from `sb-phone-sim` through the daemon to its sound socket | 440 and 880 Hz, each on its channel, no jump in the signal |
+| Host | version before sound against this one, both ways round | sensors work; the older side gets no sound and the reason is shown |
 | Host | Sketch with an imitated Arduino core, I2C and SPI chips | passed |
 | Host | Sketch with Arduino's real library and router, and our service | 2 passed |
 | ARM code under QEMU | core, protocol, recorder, drivers | 119 passed |
@@ -20,9 +22,9 @@ UNO Q.** All readings were generated or came from the emulator.
 | Android 14 emulator | update with another key; older version | Android refuses both |
 | Build | firmware for the UNO Q with Arduino's tools | 88 kB flash, 40 kB RAM |
 | Build | daemons for 64-bit ARM | build, start under QEMU |
-| Lint | clippy; Android lint | clean; 0 errors, 6 warnings |
+| Lint | clippy; Android lint | clean; 0 errors, 9 warnings |
 
-Android's warnings: three constants that older versions ignore, target version
+Android's warnings: six constants that older versions ignore, target version
 36 instead of the newest, a wake lock without a time limit (held only while
 recording or connected), and the permission for high sensor rates.
 
@@ -70,6 +72,8 @@ Measured on a PC with the line slowed down to 115200 baud, 6 inputs:
   router).
 - The installer did not give the service access to the router (router's source).
 - Choosing another connection briefly showed the device as disconnected.
+- After *Disconnect* and *Stop everything*, phone sensors that had been sent to a
+  device kept running (found while adding microphones).
 
 ## Not tested
 
