@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="launcher">#0B57A4</color>
+    <!-- Seen until the first screen is drawn; same as Colors.page in Theme.kt. -->
+    <color name="window">#F3F3F8</color>
+</resources>

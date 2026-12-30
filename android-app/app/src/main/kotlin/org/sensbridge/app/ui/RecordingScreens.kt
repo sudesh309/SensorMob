@@ -7,22 +7,10 @@ import android.widget.MediaController
 import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -35,9 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
@@ -45,7 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.sensbridge.app.Bridge
-import org.sensbridge.app.RecordingResult
+import org.sensbridge.app.R
 import org.sensbridge.app.device.exportStandardMp4
 import org.sensbridge.app.zipDirectory
 import org.sensbridge.core.*
@@ -61,35 +47,30 @@ fun RecordState.label() = when (this) {
     RecordState.FAILED -> "Failed"
 }
 
-private fun RecordMode.label() = when (this) {
-    RecordMode.UPLINK -> "This phone"
-    RecordMode.DOWNLINK -> "Received"
-    RecordMode.BIDIRECTIONAL -> "Both"
-    RecordMode.SENSOR_ONLY -> "Sensors and sound"
-    RecordMode.CAMERA_ONLY -> "Camera only"
-    RecordMode.FULL -> "Everything"
-    RecordMode.SELECTED -> "Selected"
+/** BIDIRECTIONAL stores the same as FULL, so it is not offered. */
+private val modes = listOf(RecordMode.FULL) + (RecordMode.entries - RecordMode.FULL - RecordMode.BIDIRECTIONAL)
+private fun RecordMode.text() = when (this) {
+    RecordMode.FULL, RecordMode.BIDIRECTIONAL -> "Everything" to "All that this phone captures and receives"
+    RecordMode.UPLINK -> "This phone" to "Only what this phone captures"
+    RecordMode.DOWNLINK -> "Received" to "Only what comes from other devices"
+    RecordMode.SENSOR_ONLY -> "Sensors and sound" to "No video"
+    RecordMode.CAMERA_ONLY -> "Camera only" to "Only video"
+    RecordMode.SELECTED -> "Selected" to "Choose the streams yourself"
 }
 
-/** State, duration, storage and result; shown on the home and the recording screen. */
-@Composable
-fun RecordingFacts(r: RecordingStatus?, last: RecordingResult?) {
-    Fact("Status", r?.state?.label() ?: "Starting")
-    if (r == null) return
-    if (r.state != RecordState.OFF) {
-        r.session?.let { Fact("Name", it) }
-        Fact("Duration", duration(r.elapsedMs))
-        Fact("Size", bytes(r.bytes))
-        Fact("Streams", "${r.streams.size}")
-    }
-    Fact("Free storage", r.freeBytes?.let(::bytes))
-    if (r.dropped > 0u) Problem("${r.dropped} readings could not be stored")
-    if (r.videoSuspended) Problem("Storage is low: video is no longer stored")
-    r.error?.let { Problem(it) }
-    if (r.state == RecordState.OFF) last?.let { if (it.intact == true) Hint(it.text) else Problem(it.text) }
+private fun SavedSession.date() = startedUnixNs?.let { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date((it / 1_000_000u).toLong())) }
+
+/** The core reports the name of its state in lower case. */
+private fun SavedSession.result(): Pair<String, Tone> = when {
+    !readable -> "Not readable" to Tone.BAD
+    status == "complete" -> "Complete" to Tone.GOOD
+    status == "recording" -> "Not finished" to Tone.BUSY
+    status == "stoppedstoragelow" -> "Ended early: storage was low" to Tone.WARN
+    status == "completewitherrors" -> "Finished with errors" to Tone.WARN
+    status == "recovered" -> "Recovered after an interruption" to Tone.WARN
+    else -> status to Tone.NEUTRAL
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RecordScreen(b: Bridge, go: (String) -> Unit) {
     val s by b.state.collectAsStateWithLifecycle()
@@ -97,55 +78,49 @@ fun RecordScreen(b: Bridge, go: (String) -> Unit) {
     val picked = remember { mutableStateListOf<StreamRef>() }
     val devices = remember { mutableStateListOf<String>() }
     val last by b.lastRecording.collectAsStateWithLifecycle()
-    var nothingRuns by remember { mutableStateOf(false) }
-    val r = s.recording ?: return Hint("Not ready.")
+    val start = rememberRecordStart(s) { b.startRecording(mode, devices.toList(), if (mode == RecordMode.SELECTED) picked.toList() else listOf()) }
+    val r = s.recording ?: return Page { item { Working("Starting") } }
     val on = r.state == RecordState.RECORDING
     val own = s.own
     val choices = own?.sensors.orEmpty().filter { it.usable }.map { StreamRef(own!!.id, streamOfSensor(it.id)) to "Phone: ${it.title()}" } +
         own?.cameras.orEmpty().map { StreamRef(own!!.id, streamOfCamera(it.id)) to "Phone: ${it.name}" } +
         s.details.values.flatMap { d -> d.sensors.filter { it.usable }.map { StreamRef(d.id, streamOfSensor(it.id)) to "${d.name}: ${it.title()}" } }
-    val active = own?.sensors.orEmpty().count { it.state == SensorState.ACTIVE } + (if (s.camera != null) 1 else 0) + s.peers.sumOf { it.incoming.size }
-    fun start() = b.startRecording(mode, devices.toList(), if (mode == RecordMode.SELECTED) picked.toList() else listOf())
-    if (nothingRuns) Confirm(
-        "Nothing is running", "No sensor or camera is on, so the recording stays empty until you switch one on.", "Record anyway", { nothingRuns = false },
-    ) { start() }
     Page {
         item {
-            Section("Recording") {
-                if (r.state == RecordState.OFF) Hint("Nothing is stored now. Starting does not switch on any sensor or connection; it stores what is running.")
-                RecordingFacts(r, last)
+            Section(null) {
+                RecordingState(r, last)
                 if (on) {
-                    Button({ b.stopRecording() }) { Text("Stop recording") }
-                    OutlinedButton({ b.restartRecording() }) { Text("Finish and start a new one") }
-                } else Button(
-                    { if (active == 0) nothingRuns = true else start() },
-                    enabled = r.state != RecordState.FINALIZING && (mode != RecordMode.SELECTED || picked.isNotEmpty() || devices.isNotEmpty()),
-                ) { Text("Start recording") }
-                TextButton({ go("history") }) { Text("Earlier recordings") }
+                    MainButton("Stop recording", R.drawable.sym_stop, Modifier.fillMaxWidth(), stops = true) { b.stopRecording() }
+                    SideButton("Finish and start a new one", R.drawable.sym_add, Modifier.fillMaxWidth()) { b.restartRecording() }
+                } else MainButton(
+                    "Start recording", R.drawable.sym_radio_button_checked, Modifier.fillMaxWidth(),
+                    enabled = r.state == RecordState.OFF && (mode != RecordMode.SELECTED || picked.isNotEmpty() || devices.isNotEmpty()), act = start,
+                )
             }
         }
-        if (!on) item {
-            Section("What to store") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RecordMode.entries.forEach { m -> FilterChip(mode == m, { mode = m }, { Text(m.label()) }) }
-                }
-                if (mode == RecordMode.SELECTED) choices.forEach { (key, label) -> Pick(label, key in picked) { if (it) picked += key else picked -= key } }
-            }
-        }
-        if (!on && own != null && s.paired.isNotEmpty()) item {
-            Section("From which devices") {
-                Hint(if (mode == RecordMode.SELECTED) "Everything from the devices chosen here is stored, in addition to the streams above." else "Without a choice, all devices are stored.")
-                (listOf(own.id to "This phone") + s.paired.map { it.id to it.name }).forEach { (id, name) ->
-                    Pick(name, id in devices) { if (it) devices += id else devices -= id }
-                }
-            }
-        }
+        item { Group(null) { LinkItem("Earlier recordings", "Play, check, share or delete them", R.drawable.sym_folder_open) { go("history") } } }
         if (on) item {
-            Section("Streams") {
+            Section("Being stored") {
                 if (r.streams.isEmpty()) Hint("Nothing has arrived yet. Is a sensor running?")
                 r.streams.forEach { x ->
                     Fact(choices.find { it.first == x.key }?.second ?: "Stream ${x.key.stream}", "${x.records}")
                     x.error?.let { Problem(it) }
+                }
+            }
+        } else {
+            item {
+                Group("What to store") {
+                    modes.forEach { m -> val (name, what) = m.text(); RadioItem(name, what, mode == m) { mode = m } }
+                }
+            }
+            if (mode == RecordMode.SELECTED) item {
+                Group("Streams") { choices.forEach { (key, label) -> CheckItem(label, key in picked) { if (it) picked += key else picked -= key } } }
+            }
+            if (own != null && s.paired.isNotEmpty()) item {
+                Group("From which devices", if (mode == RecordMode.SELECTED) "Everything from the devices chosen here is stored, in addition to the streams above." else "Without a choice, all devices are stored.") {
+                    (listOf(own.id to "This phone") + s.paired.map { it.id to it.name }).forEach { (id, name) ->
+                        CheckItem(name, id in devices) { if (it) devices += id else devices -= id }
+                    }
                 }
             }
         }
@@ -153,27 +128,26 @@ fun RecordScreen(b: Bridge, go: (String) -> Unit) {
 }
 
 @Composable
-private fun Pick(label: String, on: Boolean, change: (Boolean) -> Unit) = ListItem(
-    modifier = Modifier.toggleable(on, role = Role.Checkbox, onValueChange = change),
-    leadingContent = { Checkbox(on, null) },
-    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-) { Text(label) }
-
-@Composable
 fun HistoryScreen(b: Bridge, go: (String) -> Unit) {
     val s by b.state.collectAsStateWithLifecycle()
     var list by remember { mutableStateOf<List<SavedSession>?>(null) }
     LaunchedEffect(s.recording?.state) { b.act { list = recordings() } }
+    val all = list
     Page {
-        if (list == null) item { CircularProgressIndicator() }
-        if (list?.isEmpty() == true) item { Hint("There are no recordings.") }
-        items(list.orEmpty(), { it.name }) { x ->
-            Section(x.name) {
-                x.startedUnixNs?.let { Fact("Started", DateFormat.getDateTimeInstance().format(Date((it / 1_000_000u).toLong()))) }
-                Fact("Status", x.status.replace(Regex("(?<=[a-z])(?=[A-Z])"), " "))
-                Fact("Size", bytes(x.bytes))
-                if (x.readable) Fact("Streams", "${x.streams.size}")
-                TextButton({ go("session/${x.name}") }) { Text("Open") }
+        if (all == null) item { Working("Reading the recordings") }
+        else if (all.isEmpty()) item { Empty(R.drawable.sym_folder_open, "No recordings yet", "What you record is kept on this phone and appears here.") }
+        else item {
+            Hint("${all.size} ${if (all.size == 1) "recording" else "recordings"}, ${bytes(all.sumOf { it.bytes })} on this phone", Modifier.padding(horizontal = 16.dp))
+        }
+        // One row each, so that a long list stays fast; close together like the rows of a group.
+        items(all.orEmpty(), { it.name }) { x ->
+            val (text, tone) = x.result()
+            Group(null) {
+                LinkItem(
+                    x.name, listOfNotNull(x.date(), bytes(x.bytes), if (x.readable) "${x.streams.size} ${if (x.streams.size == 1) "stream" else "streams"}" else null).joinToString(DOT),
+                    if (x.streams.any { it.videoFiles.isNotEmpty() }) R.drawable.sym_movie else if (x.streams.any { it.sound }) R.drawable.sym_graphic_eq else R.drawable.sym_show_chart,
+                    chip = { StatusChip(text, tone) },
+                ) { go("session/${x.name}") }
             }
         }
     }
@@ -182,16 +156,15 @@ fun HistoryScreen(b: Bridge, go: (String) -> Unit) {
 @Composable
 fun SessionScreen(b: Bridge, name: String, back: () -> Unit) {
     val context = LocalContext.current
-    var version by remember { mutableIntStateOf(0) }
-    val session by produceState<SavedSession?>(null, name, version) { b.act { value = recordings().find { it.name == name } }.join() }
+    val session by produceState<SavedSession?>(null, name) { b.act { value = recordings().find { it.name == name } }.join() }
     var verified by remember { mutableStateOf<VerifyResult?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf<String?>(null) }
     var ask by remember { mutableStateOf(false) }
-    val x = session ?: return CircularProgressIndicator()
+    val x = session ?: return Page { item { Working("Reading the recording") } }
 
-    fun work(done: String? = null, f: suspend SensBridge.() -> Unit) {
-        busy = true
-        b.act(done) { try { f() } finally { busy = false } }
+    fun work(what: String, done: String? = null, f: suspend SensBridge.() -> Unit) {
+        busy = what
+        b.act(done) { try { f() } finally { busy = null } }
     }
     fun share(files: List<File>, type: String) {
         val uris = ArrayList(files.map { FileProvider.getUriForFile(context, "${context.packageName}.files", it) })
@@ -200,69 +173,78 @@ fun SessionScreen(b: Bridge, name: String, back: () -> Unit) {
     }
     val exports = remember { File(context.cacheDir, "exports") }
     val saveZip = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
-        if (uri != null) work("Saved.") {
+        if (uri != null) work("Saving", "Saved.") {
             context.contentResolver.openOutputStream(uri)?.use { zipDirectory(File(b.recordingsDir, name), it) } ?: error("cannot write there")
         }
     }
+    val idle = busy == null
 
     Page {
         item {
-            Section(x.name) {
-                Fact("Status", x.status)
-                Fact("Size", bytes(x.bytes))
+            Section(null) {
+                val (text, tone) = x.result()
+                StatusChip(text, tone)
+                Figures("Started" to (x.date() ?: "–"), "Length" to (x.endedUnixNs?.let { e -> x.startedUnixNs?.let { duration((e - minOf(it, e)) / 1_000_000u) } } ?: "–"), "Size" to bytes(x.bytes), "Streams" to "${x.streams.size}")
                 x.notes.forEach { Hint(it) }
                 val lost = x.streams.sumOf { it.dropped }
                 if (lost > 0u) Problem("$lost readings are missing because they could not be stored")
                 verified?.let { v ->
-                    if (v.intact) Text("Intact: ${v.filesChecked} files, ${v.recordsChecked} records checked") else Problem("Damaged")
+                    if (v.intact) StatusChip("Intact: ${v.filesChecked} files, ${v.recordsChecked} records checked", Tone.GOOD) else StatusChip("Damaged", Tone.BAD)
                     v.problems.forEach { Problem(it) }
                 }
-                if (busy) CircularProgressIndicator()
-                TextButton({ work { verified = verifyRecording(name) } }, enabled = !busy) { Text("Check for damage") }
-                TextButton({
-                    work {
+                busy?.let { Working(it) }
+            }
+        }
+        item {
+            Group("Share", "Exported files are not encrypted.") {
+                if (x.readable && x.streams.any { it.unit != null && !it.sound }) ActionItem("Share sensors as CSV", "For spreadsheets and analysis", R.drawable.sym_table_chart, enabled = idle) {
+                    work("Preparing the files") {
                         exports.deleteRecursively()
                         val csv = exportCsv(name, exports.path).map(::File)
                         withContext(Dispatchers.Main) { if (csv.isEmpty()) b.messages.tryEmit("This recording has no sensors.") else share(csv, "text/csv") }
                     }
-                }, enabled = !busy && x.readable) { Text("Share sensors as CSV") }
-                TextButton({
-                    work {
+                }
+                if (x.streams.any { it.sound && it.records > 0u }) ActionItem("Share sound as WAV", "Plays everywhere", R.drawable.sym_graphic_eq, enabled = idle) {
+                    work("Preparing the files") {
                         exports.deleteRecursively()
                         val wav = exportWav(name, null, exports.path)
                         val silent = wav.sumOf { it.filledFrames.toDouble() / it.rateHz.toDouble() }
                         if (silent > 0) b.messages.tryEmit("${number(silent)} s of sound were lost and are silent in the files.")
                         withContext(Dispatchers.Main) { share(wav.map { File(it.path) }, "audio/wav") }
                     }
-                }, enabled = !busy && x.streams.any { it.sound && it.records > 0u }) { Text("Share sound as WAV") }
-                TextButton({
-                    work {
+                }
+                if (x.streams.any { it.videoFiles.isNotEmpty() }) ActionItem("Share video as MP4", "Plays everywhere", R.drawable.sym_movie, enabled = idle) {
+                    work("Preparing the files") {
                         exports.deleteRecursively()
                         exports.mkdirs()
                         val out = x.streams.flatMap { it.videoFiles }.map { v -> File(exports, "${name}_${File(v).name}").also { exportStandardMp4(File(v), it) } }
                         withContext(Dispatchers.Main) { share(out, "video/mp4") }
                     }
-                }, enabled = !busy && x.streams.any { it.videoFiles.isNotEmpty() }) { Text("Share video as MP4") }
-                TextButton({ saveZip.launch("$name.zip") }, enabled = !busy) { Text("Save everything as ZIP") }
-                TextButton({ ask = true }, enabled = !busy) { Text("Delete") }
-                Hint("Exported files are not encrypted.")
+                }
+                ActionItem("Save everything as ZIP", "The complete recording with its description", R.drawable.sym_folder_zip, enabled = idle) { saveZip.launch("$name.zip") }
             }
         }
         items(x.streams, { "${it.key.device}-${it.key.stream}" }) { st ->
             Section("${st.deviceName}: ${st.title}") {
-                if (st.simulated) Problem("Simulated: these are not measurements.")
+                if (st.simulated) Simulated()
+                if (st.unit != null) RecordedChart(b, name, st)
+                if (st.sound && st.records > 0u) SoundPlayback(b, name, st)
+                st.videoFiles.forEach { Playback(File(it)) }
                 Fact("Stored", if (st.sound) duration(st.durationMs) else "${st.records}")
                 val pieces = if (st.sound) " pieces of 20 ms" else ""
                 if (st.missing > 0u) Fact("Lost on the network", "${st.missing}$pieces")
                 if (st.dropped > 0u) Fact("Not stored", "${st.dropped}$pieces")
                 st.error?.let { Problem(it) }
-                if (st.unit != null) RecordedChart(b, name, st)
-                if (st.sound && st.records > 0u) SoundPlayback(b, name, st)
-                st.videoFiles.forEach { Playback(File(it)) }
+            }
+        }
+        item {
+            Group("Manage") {
+                ActionItem("Check for damage", "Compares every file with its checksum", R.drawable.sym_fact_check, enabled = idle) { work("Checking") { verified = verifyRecording(name) } }
+                ActionItem("Delete", "This cannot be undone", R.drawable.sym_delete, danger = true, enabled = idle) { ask = true }
             }
         }
     }
-    if (ask) Confirm("Delete $name?", "This cannot be undone.", "Delete", { ask = false }) { b.act("Deleted.") { deleteRecording(name) }; back() }
+    if (ask) Confirm("Delete $name?", "This cannot be undone.", "Delete", { ask = false }, danger = true) { b.act("Deleted.") { deleteRecording(name) }; back() }
 }
 
 @Composable
@@ -271,8 +253,8 @@ private fun RecordedChart(b: Bridge, session: String, st: SavedStream) {
     val d = block ?: return
     val n = d.channels.toInt()
     val rows = remember(d) { List(d.timestampsNs.size) { i -> DoubleArray(n) { d.values[i * n + it] } } }
-    LineChart(remember(d) { LongArray(d.timestampsNs.size) { d.timestampsNs[it].toLong() } }, rows, st.channels)
-    if (st.records > d.timestampsNs.size.toULong()) Hint(if (st.sound) "Loudness in dB; shows a selection." else "Shows a selection; short peaks may be invisible. The CSV export has every value.")
+    LineChart(remember(d) { LongArray(d.timestampsNs.size) { d.timestampsNs[it].toLong() } }, rows, st.channels, unitLabel(st.unit.orEmpty()), live = false, say = if (st.sound) ::level else null)
+    if (st.records > d.timestampsNs.size.toULong()) Hint(if (st.sound) "Loudness; shows a selection." else "Shows a selection; short peaks may be invisible. The CSV export has every value.")
 }
 
 /** Plays every piece of sound of the stream, one after another. */
@@ -304,8 +286,8 @@ private fun SoundPlayback(b: Bridge, session: String, st: SavedStream) {
     }
     DisposableEffect(Unit) { onDispose { dir.deleteRecursively() } }
     if (error) Problem("This phone cannot play the sound.")
-    if (now != null) TextButton({ files = null }) { Text("Stop" + if (files!!.size > 1) ", part ${n + 1} of ${files!!.size}" else "") }
-    else TextButton({
+    if (now != null) SideButton("Stop" + if (files!!.size > 1) ", part ${n + 1} of ${files!!.size}" else "", R.drawable.sym_stop) { files = null }
+    else SideButton("Play sound", R.drawable.sym_play_arrow, enabled = !preparing) {
         preparing = true
         error = false
         b.act {
@@ -318,13 +300,13 @@ private fun SoundPlayback(b: Bridge, session: String, st: SavedStream) {
                 preparing = false
             }
         }
-    }, enabled = !preparing) { Text("Play sound") }
+    }
 }
 
 @Composable
 private fun Playback(file: File) {
     var open by remember { mutableStateOf(false) }
-    if (!open) return TextButton({ open = true }) { Text("Play ${file.name}") }
+    if (!open) return SideButton("Play ${file.name}", R.drawable.sym_play_arrow) { open = true }
     var error by remember { mutableStateOf(false) }
     if (error) return Problem("This phone cannot play the file.")
     AndroidView(

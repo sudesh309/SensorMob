@@ -3,6 +3,7 @@ package org.sensbridge.app
 import android.content.Context
 import android.os.Build
 import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** How to reach a paired device. */
 data class Reach(
@@ -18,16 +19,24 @@ data class Reach(
     companion object { const val DEFAULT_PORT = 47801 }
 }
 
+enum class Appearance { SYSTEM, LIGHT, DARK }
+
 /** User settings. Contains no secrets. */
 class Prefs(context: Context) {
     private val p = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    val appearance = MutableStateFlow(Appearance.entries.find { it.name == p.getString("appearance", null) } ?: Appearance.SYSTEM)
+    fun setAppearance(v: Appearance) {
+        p.edit { putString("appearance", v.name) }
+        appearance.value = v
+    }
 
     var phoneName: String
         get() = p.getString("name", null) ?: Build.MODEL
         set(v) = p.edit { putString("name", v.trim().take(64)) }
     var keepFreeMb: Int
         get() = p.getInt("keepFreeMb", 500)
-        set(v) = p.edit { putInt("keepFreeMb", v.coerceIn(100, 100_000)) }
+        set(v) = p.edit { putInt("keepFreeMb", v.coerceIn(KEEP_FREE_MB)) }
     var dropVideoFirst: Boolean
         get() = p.getBoolean("dropVideoFirst", false)
         set(v) = p.edit { putBoolean("dropVideoFirst", v) }
@@ -71,4 +80,6 @@ class Prefs(context: Context) {
     fun forget(device: String) = p.edit {
         p.all.keys.filter { it.startsWith("$device.") }.forEach { remove(it) }
     }
+
+    companion object { val KEEP_FREE_MB = 100..100_000 }
 }
