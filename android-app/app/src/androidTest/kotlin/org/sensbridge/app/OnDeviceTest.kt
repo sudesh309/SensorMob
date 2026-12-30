@@ -126,7 +126,8 @@ class OnDeviceTest {
                 bridge.enableSensor(m.id, rate)
                 waitFor("microphone on") { bridge.enabledRate(m.id) == rate }
                 val s = record(RecordMode.SENSOR_ONLY) { (bridge.state.value.recording?.streams?.firstOrNull()?.records ?: 0u) >= 150u }
-                assertTrue(ask { verifyRecording(s.name) }.intact)
+                val v: VerifyResult = ask { verifyRecording(s.name) }
+                assertTrue("${v.problems} $s", v.intact)
                 val wav = ask { exportWav(s.name, null, File(app.cacheDir, "test").path) }.single()
                 val pcm = File(wav.path).readBytes()
                 val level = ask { loadSeries(s.name, s.streams.single().key, 100u) }.values.max()
@@ -135,8 +136,10 @@ class OnDeviceTest {
                 report("${m.name}: $rate Hz, ${now.channels}, $seconds s, by the clock ${s.streams.single().durationMs} ms, silent ${wav.filledFrames}, loudest $level dB, note ${now.error}, ${bridge.microphones.facts(m.id)}")
                 assertEquals(rate, wav.rateHz.toDouble(), 0.0)
                 assertEquals(44 + wav.frames.toInt() * now.channels.size * 2, pcm.size)
-                // The last block is not part of the time between first and last.
-                assertEquals("speed", s.streams.single().durationMs.toDouble() / 1000, seconds - 0.02, 0.05)
+                // The last block is not part of the time between first and last. Lost
+                // sound must be in the file as silence; SoundClock says how exactly.
+                val duration = s.streams.single().durationMs.toDouble() / 1000
+                assertEquals("length", duration, seconds - 0.02, 0.04 + duration / 1000)
                 bridge.enableSensor(m.id, null)
                 waitFor("microphone off") { !bridge.microphones.running }
             }

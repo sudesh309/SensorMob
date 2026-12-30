@@ -9,13 +9,14 @@ UNO Q.** All readings were generated or came from the emulator.
 |---|---|---|
 | Host | `cargo test --workspace` | 147 passed |
 | Host | Kotlin bindings on the JVM with a real daemon | 3 passed |
-| Host | App tests (Robolectric) with the real core and a real daemon | 17 passed |
+| Host | App tests (Robolectric) with the real core and a real daemon | 19 passed |
 | Host | generated tones from `sb-phone-sim` through the daemon to its sound socket | 440 and 880 Hz, each on its channel, no jump in the signal |
 | Host | version before sound against this one, both ways round | sensors work; the older side gets no sound and the reason is shown |
 | Host | Sketch with an imitated Arduino core, I2C and SPI chips | passed |
 | Host | Sketch with Arduino's real library and router, and our service | 2 passed |
 | ARM code under QEMU | core, protocol, recorder, drivers | 131 passed |
 | Android 14 emulator | Keystore, sensor, camera to MP4, daemon both ways | 4 passed |
+| Android 14 emulator | its microphone at 8 and 48 kHz: recorded, checked, exported; microphones blocked in Android | 2 passed |
 | Android 14 emulator | release build with code shrinking: start, sensor page, switch a sensor on | works |
 | Android 14 emulator | published APK (build 7): install, start, pair with a real daemon by code, connect | works |
 | Android 14 emulator | update signed with the same key | pairing and identity kept, reconnects by itself |
@@ -74,6 +75,12 @@ Measured on a PC with the line slowed down to 115200 baud, 6 inputs:
 - Choosing another connection briefly showed the device as disconnected.
 - After *Disconnect* and *Stop everything*, phone sensors that had been sent to a
   device kept running (found while adding microphones).
+- Sound that Android discarded in pieces under 30 ms was not counted: 1.2 s of
+  17 s (emulator). Now the length of the sound agrees with the clock: 6.366 s of
+  sound in 6.368 s, a third of it reported as lost, because the emulated
+  processor is much too slow for 48 kHz.
+- A status that was already outdated could replace a newer one for up to a second
+  (emulator).
 
 ## Not tested
 

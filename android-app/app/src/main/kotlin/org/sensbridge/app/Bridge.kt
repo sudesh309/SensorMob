@@ -157,6 +157,8 @@ class Bridge(private val context: Context) {
         })
     }
 
+    /** One at a time: an older picture must not replace a newer one. */
+    @Synchronized
     private fun refresh() {
         val c = core ?: return
         val paired = c.pairedDevices()

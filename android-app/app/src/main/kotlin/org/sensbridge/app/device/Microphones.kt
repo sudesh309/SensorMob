@@ -226,6 +226,7 @@ class Microphones(private val context: Context, private val sink: MicrophoneSink
     ) : Thread("microphone") {
         @Volatile private var ending = false
         @Volatile private var silenced = false
+        private var lostBefore = 0L
         private var told: Pair<SensorState, String?>? = SensorState.ACTIVE to null
         private val callback = if (Build.VERSION.SDK_INT < 29) null else object : AudioManager.AudioRecordingCallback() {
             override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
@@ -275,7 +276,7 @@ class Microphones(private val context: Context, private val sink: MicrophoneSink
                     val known = record.getTimestamp(stamp, AudioTimestamp.TIMEBASE_BOOTTIME) == AudioRecord.SUCCESS && abs(now - stamp.nanoTime) < 10_000_000_000
                     val at = clock.next(frames, if (known) stamp.framePosition else null, stamp.nanoTime, now)
                     if (blocks == 0) seeSilenced()
-                    if (blocks++ % BLOCKS_PER_SECOND == 5) check(clock.measured)
+                    if (blocks++ % BLOCKS_PER_SECOND == 5) check(clock)
                     // Android delivers zeros then. That is not what the microphone hears, so it is a gap.
                     if (!silenced && sink.sound(id, at.timeNs, at.frame - (origin ?: at.frame), rate, channels, pcm)) origin = origin ?: at.frame
                 }
@@ -296,15 +297,17 @@ class Microphones(private val context: Context, private val sink: MicrophoneSink
             if (Build.VERSION.SDK_INT >= 29) runCatching { record.activeRecordingConfiguration }.getOrNull()?.let { silenced = it.isClientSilenced }
         }
 
-        private fun check(measured: Boolean) {
+        private fun check(clock: SoundClock) {
             seeSilenced()
             val other = record.routedDevice?.takeIf { it.id != device.id }
             when {
                 silenced -> tell(SensorState.TEMPORARILY_UNAVAILABLE, "Android has silenced it: another app is using the microphone, or access to it is switched off")
                 other != null -> tell(SensorState.ACTIVE, "Android records from another microphone instead: ${microphoneName(other.type, other.address, other.productName.toString())}")
-                !measured -> tell(SensorState.ACTIVE, "this phone does not report when sound was recorded; the times are estimates")
+                clock.lost > lostBefore -> tell(SensorState.ACTIVE, "the phone is too busy; some sound is being lost")
+                !clock.measured -> tell(SensorState.ACTIVE, "this phone does not report when sound was recorded; the times are estimates")
                 else -> tell(SensorState.ACTIVE, null)
             }
+            lostBefore = clock.lost
         }
 
         private fun tell(s: SensorState, error: String?) {
@@ -373,8 +376,12 @@ internal class SoundClock(private val rate: Int) {
     data class At(val frame: Long, val timeNs: Long)
 
     private var read = 0L
-    private var lost = 0L
-    private var expected: Long? = null
+    /** Frames that Android discarded. */
+    var lost = 0L
+        private set
+    /** Time of position 0; follows the slightly different speed of the sound clock. */
+    private var start: Long? = null
+    private var everMeasured = false
     /** Whether the last time came from Android and is not an estimate. */
     var measured = false
         private set
@@ -384,15 +391,22 @@ internal class SoundClock(private val rate: Int) {
      * was recorded at [stampNs]; null if it does not know.
      */
     fun next(frames: Int, stampFrame: Long?, stampNs: Long, nowNs: Long): At {
-        val time = if (stampFrame != null) stampNs + ns(read - stampFrame) else expected ?: (nowNs - ns(frames.toLong()))
-        // If the app is not fast enough, Android discards sound. Its own count
-        // leaves that out, but the time jumps.
-        val gap = expected?.takeIf { measured && stampFrame != null }?.let { time - it } ?: 0
-        if (gap > JUMP_NS) lost += gap * rate / 1_000_000_000
         measured = stampFrame != null
+        val time = if (stampFrame != null) stampNs + ns(read - stampFrame) else (start ?: (nowNs - ns(frames.toLong()))) + ns(read + lost)
+        // If the app is not fast enough, Android discards sound. Its own count
+        // leaves that out, but the time moves on. Many small losses add up here,
+        // because only the difference that two clocks can have is forgiven.
+        val late = if (everMeasured) time - ns(read + lost) - start!! else 0
+        if (late > LOST_NS) lost += late * rate / 1_000_000_000
+        val forgiven = ns(frames.toLong()) / 1000
+        start = when {
+            !everMeasured || late < -LOST_NS -> time - ns(read + lost)
+            late > LOST_NS -> start
+            else -> start!! + late.coerceIn(-forgiven, forgiven)
+        }
+        everMeasured = everMeasured || measured
         val at = At(read + lost, time)
         read += frames
-        expected = time + ns(frames.toLong())
         return at
     }
 
@@ -400,7 +414,7 @@ internal class SoundClock(private val rate: Int) {
 
     private companion object {
         /** Reported times waver by a few milliseconds. */
-        const val JUMP_NS = 30_000_000L
+        const val LOST_NS = 30_000_000L
     }
 }
 

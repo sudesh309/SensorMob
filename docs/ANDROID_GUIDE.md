@@ -32,9 +32,12 @@ own.
 
 - **Source**: `UNPROCESSED` where the phone supports it, else
   `VOICE_RECOGNITION`; `MIC` for Bluetooth headsets.
-- **Time**: from `AudioRecord.getTimestamp`. If it jumps by more than 30 ms,
-  sound was lost; the position moves on by the same length. Without these times
-  the app estimates and says so.
+- **Time**: from `AudioRecord.getTimestamp`. Without these times the app
+  estimates and says so.
+- **Lost sound**: Android discards sound if the app is too slow, and only the time
+  shows it. Once 30 ms are missing, the position moves on by that length. Up to
+  1 ms per second counts as the difference between the two clocks. A gap can
+  appear up to half a second too early, because that much waits in the buffer.
 - **Not the chosen microphone**: Android may route a recording elsewhere. The app
   compares once per second and names the one in use.
 - **Silenced**: during calls, or if microphones are blocked, Android delivers

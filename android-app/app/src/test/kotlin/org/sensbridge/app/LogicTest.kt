@@ -121,14 +121,46 @@ class LogicTest {
         assertEquals(SoundClock.At(0, 1000 * ms), c.next(960, 0, 1000 * ms, 1030 * ms))
         assertEquals(SoundClock.At(960, 1023 * ms), c.next(960, 480, 1013 * ms, 1050 * ms))
         assertTrue(c.measured)
-        // 100 ms were discarded: 143 is where the next frame should have been.
-        assertEquals(SoundClock.At(1920 + 4800, 1143 * ms), c.next(960, 1920, 1143 * ms, 1170 * ms))
-        assertEquals(SoundClock.At(2880 + 4800, 1163 * ms), c.next(960, 1920, 1143 * ms, 1190 * ms))
-        // Without the time there is an estimate that goes on evenly.
-        assertEquals(SoundClock.At(3840 + 4800, 1183 * ms), c.next(960, null, 0, 1300 * ms))
+        // 100 ms were discarded.
+        val gap = c.next(960, 1920, 1140 * ms, 1170 * ms)
+        assertEquals(1920 + 4800.0, gap.frame.toDouble(), 2.0)
+        assertEquals(1140 * ms, gap.timeNs)
+        assertEquals("not counted again", gap.frame + 960, c.next(960, 1920, 1140 * ms, 1190 * ms).frame)
+        // While Android does not know the time, it is estimated evenly.
+        val guess = c.next(960, null, 0, 1300 * ms)
+        assertEquals(1180.0, guess.timeNs / 1e6, 0.1)
         assertFalse(c.measured)
-        assertEquals("back from an estimate is no loss", SoundClock.At(4800 + 4800, 1290 * ms), c.next(960, 4800, 1290 * ms, 1320 * ms))
-        assertEquals("first block ended now", SoundClock.At(0, 980 * ms), SoundClock(48_000).next(960, null, 0, 1000 * ms))
+        assertEquals("lost meanwhile", guess.frame + 960 + 4800, c.next(960, 4800, 1300 * ms, 1330 * ms).frame.toDouble(), 5.0)
+    }
+
+    private fun assertEquals(why: String, a: Long, b: Double, delta: Double) = assertEquals(why, a.toDouble(), b, delta)
+
+    @Test fun soundClockAddsUpSmallLossesButNotTheSpeedOfTheClock() {
+        // Ten minutes. The sound clock is 200 ppm slow, and times waver by 5 ms.
+        fun play(lossMs: (Int) -> Int): SoundClock.At {
+            val c = SoundClock(48_000)
+            var t = 0.0
+            var last: SoundClock.At? = null
+            for (i in 0 until 30_000) {
+                t += lossMs(i)
+                last = c.next(960, i * 960L, (1e12 + (t + i % 7 - 3) * 1e6).toLong(), 0)
+                t += 20 * 1.0002
+            }
+            return last!!
+        }
+        assertEquals("nothing was lost", 29_999 * 960L, play { 0 }.frame)
+        // 8 ms every second, each too small to be told from wavering.
+        val at = play { if (it % 50 == 25) 8 else 0 }
+        val notCounted = at.timeNs / 1e9 - 1000 - 600 * 0.0002 - at.frame / 48_000.0
+        assertTrue("$notCounted s", notCounted in -0.03..0.6) // 1 ms per second is taken for the clocks' difference
+    }
+
+    @Test fun soundClockStartsWithoutTimes() {
+        val c = SoundClock(48_000)
+        val ms = 1_000_000L
+        assertEquals("the first block ended now", SoundClock.At(0, 980 * ms), c.next(960, null, 0, 1000 * ms))
+        assertEquals(SoundClock.At(960, 1000 * ms), c.next(960, null, 0, 1025 * ms))
+        assertEquals("the first real time is no loss", SoundClock.At(1920, 900 * ms), c.next(960, 1920, 900 * ms, 1040 * ms))
     }
 
     @Test fun levelIsRelativeToFullScale() {
