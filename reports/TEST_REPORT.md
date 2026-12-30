@@ -14,7 +14,7 @@ UNO Q.** All readings were generated or came from the emulator.
 | Host | version before sound against this one, both ways round | sensors work; the older side gets no sound and the reason is shown |
 | Host | Sketch with an imitated Arduino core, I2C and SPI chips | passed |
 | Host | Sketch with Arduino's real library and router, and our service | 2 passed |
-| ARM code under QEMU | core, protocol, recorder, drivers | 119 passed |
+| ARM code under QEMU | core, protocol, recorder, drivers | 131 passed |
 | Android 14 emulator | Keystore, sensor, camera to MP4, daemon both ways | 4 passed |
 | Android 14 emulator | release build with code shrinking: start, sensor page, switch a sensor on | works |
 | Android 14 emulator | published APK (build 7): install, start, pair with a real daemon by code, connect | works |
