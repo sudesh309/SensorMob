@@ -8,8 +8,8 @@ pub mod daemon;
 pub mod drivers;
 mod host;
 mod hub;
+mod media;
 mod poll;
-mod video;
 
 pub use hub::{SensorHandle, SensorHub};
 pub use poll::{spawn_polled, PolledSensor};

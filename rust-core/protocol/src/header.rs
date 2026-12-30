@@ -13,6 +13,8 @@ pub enum MsgType {
     SensorBatch = 2,
     /// [`crate::VideoFrame`].
     Video = 3,
+    /// [`crate::SoundBlock`]. Since version 2.
+    Sound = 4,
 }
 
 impl TryFrom<u8> for MsgType {
@@ -22,6 +24,7 @@ impl TryFrom<u8> for MsgType {
             1 => Self::Control,
             2 => Self::SensorBatch,
             3 => Self::Video,
+            4 => Self::Sound,
             other => return Err(ProtocolError::UnknownType(other)),
         })
     }
@@ -100,6 +103,9 @@ impl Message {
         let flags = r.u16()?;
         if flags & !flags::KNOWN != 0 {
             return Err(ProtocolError::Invalid("unknown header flags"));
+        }
+        if msg_type == MsgType::Sound && version < 2 {
+            return Err(ProtocolError::UnknownType(msg_type as u8));
         }
         let len = r.u32()? as usize;
         if len > MAX_MESSAGE_PAYLOAD {

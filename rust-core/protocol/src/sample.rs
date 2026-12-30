@@ -55,13 +55,13 @@ impl SampleValues {
             Self::I64(v) => v.iter().map(|x| *x as f64).collect(),
         }
     }
-    /// Convert doubles into the declared data type of a sensor.
-    pub fn from_f64(ty: DataType, v: &[f64]) -> Self {
-        match ty {
-            DataType::F32 => Self::F32(v.iter().map(|x| *x as f32).collect()),
-            DataType::F64 => Self::F64(v.to_vec()),
-            DataType::I32 => Self::I32(v.iter().map(|x| *x as i32).collect()),
-            DataType::I64 => Self::I64(v.iter().map(|x| *x as i64).collect()),
+    /// Type code and size of one value.
+    fn code(&self) -> (u8, usize) {
+        match self {
+            Self::F32(_) => (0, 4),
+            Self::F64(_) => (1, 8),
+            Self::I32(_) => (2, 4),
+            Self::I64(_) => (3, 8),
         }
     }
     fn write(&self, out: &mut Vec<u8>) {
@@ -140,23 +140,14 @@ impl SampleBatch {
     }
 
     fn sample_len(v: &SampleValues) -> usize {
-        let w = match v.data_type() {
-            DataType::F32 | DataType::I32 => 4,
-            DataType::F64 | DataType::I64 => 8,
-        };
-        5 + w * v.len()
+        5 + v.code().1 * v.len()
     }
 
     pub fn encode(&self) -> Vec<u8> {
         let f = self.first();
         let mut out = Vec::with_capacity(BATCH_HEADER_LEN + self.samples.len() * Self::sample_len(&f.values));
         out.push(FORMAT);
-        out.push(match f.values.data_type() {
-            DataType::F32 => 0,
-            DataType::F64 => 1,
-            DataType::I32 => 2,
-            DataType::I64 => 3,
-        });
+        out.push(f.values.code().0);
         out.push(f.values.len() as u8);
         out.push(0);
         out.extend_from_slice(&(self.samples.len() as u16).to_le_bytes());
@@ -176,11 +167,10 @@ impl SampleBatch {
         if r.u8()? != FORMAT {
             return Err(ProtocolError::Invalid("sample format version"));
         }
-        let ty = match r.u8()? {
-            0 => DataType::F32,
-            1 => DataType::F64,
-            2 => DataType::I32,
-            3 => DataType::I64,
+        let ty = r.u8()?;
+        let width = match ty {
+            0 | 2 => 4,
+            1 | 3 => 8,
             _ => return Err(ProtocolError::Invalid("value type")),
         };
         let ch = r.u8()? as usize;
@@ -194,7 +184,6 @@ impl SampleBatch {
         if seq.checked_add(count as u64).is_none() {
             return Err(ProtocolError::Invalid("sequence overflow"));
         }
-        let width = if matches!(ty, DataType::F32 | DataType::I32) { 4 } else { 8 };
         let need = count * (5 + ch * width);
         if r.remaining() != need {
             return Err(ProtocolError::Invalid("batch length"));
@@ -212,10 +201,10 @@ impl SampleBatch {
                 };
             }
             let values = match ty {
-                DataType::F32 => SampleValues::F32(vals!(f32, 4)),
-                DataType::F64 => SampleValues::F64(vals!(f64, 8)),
-                DataType::I32 => SampleValues::I32(vals!(i32, 4)),
-                DataType::I64 => SampleValues::I64(vals!(i64, 8)),
+                0 => SampleValues::F32(vals!(f32, 4)),
+                1 => SampleValues::F64(vals!(f64, 8)),
+                2 => SampleValues::I32(vals!(i32, 4)),
+                _ => SampleValues::I64(vals!(i64, 8)),
             };
             let timestamp_ns = ts.checked_add(delta).ok_or(ProtocolError::Invalid("timestamp overflow"))?;
             samples.push(Sample { sequence: seq + i, timestamp_ns, accuracy, values });

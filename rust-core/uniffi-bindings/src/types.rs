@@ -21,12 +21,12 @@ macro_rules! mirror {
 }
 
 mirror!(DeviceType = p::DeviceKind { Android, RaspberryPi, ArduinoUnoQ, GenericLinux, Simulator });
-mirror!(ValueType = p::DataType { F32, F64, I32, I64 });
+mirror!(ValueType = p::DataType { F32, F64, I32, I64, I16 });
 mirror!(SensorState = p::Availability { Available, Active, Inactive, Unsupported, TemporarilyUnavailable, Faulted });
 mirror!(ClockSource = p::ClockDomain { AndroidElapsedRealtime, LinuxBoottime, McuUptime });
 mirror!(Acquisition = p::AcquisitionMethod {
     AndroidSensorManager, AndroidLocation, LinuxGpio, LinuxI2c, LinuxSpi, LinuxUart, LinuxIio, LinuxHwmon,
-    ExternalAdc, McuAdc, McuGpio, McuI2c, McuSpi, ExternalProducer, Simulated,
+    ExternalAdc, McuAdc, McuGpio, McuI2c, McuSpi, ExternalProducer, Simulated, AndroidAudioRecord,
 });
 mirror!(Transport = TransportKind { Wifi, BluetoothClassic, BluetoothLe });
 mirror!(LinkState = ConnectionState { Disconnected, Connecting, Connected, Reconnecting, Failed });
@@ -57,6 +57,7 @@ pub enum SensorType {
     FanSpeed,
     DigitalInput,
     AnalogInput,
+    Microphone,
     Other { name: String },
 }
 
@@ -76,7 +77,7 @@ macro_rules! sensor_types {
 }
 sensor_types!(
     Accelerometer, Gyroscope, Magnetometer, RotationVector, LinearAcceleration, Gravity, Pressure, AmbientLight, Proximity,
-    Location, Temperature, Humidity, Voltage, Current, Power, Frequency, FanSpeed, DigitalInput, AnalogInput,
+    Location, Temperature, Humidity, Voltage, Current, Power, Frequency, FanSpeed, DigitalInput, AnalogInput, Microphone,
 );
 
 /// Null means the platform does not report the value.
@@ -432,13 +433,17 @@ pub struct SavedStream {
     pub title: String,
     /// Null for video.
     pub unit: Option<String>,
+    /// A microphone: `load_series` gives its level, `export_wav` the sound.
+    pub sound: bool,
+    /// From the first to the last record.
+    pub duration_ms: u64,
     pub channels: Vec<String>,
     pub simulated: bool,
     pub records: u64,
     pub missing: u64,
     pub dropped: u64,
     pub error: Option<String>,
-    /// Absolute paths of the video files; empty for sensors.
+    /// Absolute paths of the video files; empty for everything else.
     pub video_files: Vec<String>,
 }
 
@@ -475,6 +480,8 @@ impl SavedSession {
                 device_name: x.info.device_name.clone(),
                 title,
                 unit,
+                sound: x.info.is_sound(),
+                duration_ms: x.last_timestamp_ns.zip(x.first_timestamp_ns).map_or(0, |(b, a)| b.saturating_sub(a) / 1_000_000),
                 channels,
                 simulated: x.info.simulated,
                 records: x.records,
@@ -503,6 +510,16 @@ pub struct VerifyResult {
     pub files_checked: u32,
     pub records_checked: u64,
     pub problems: Vec<String>,
+}
+
+/// One sound file, from one start of a microphone.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct WavFile {
+    pub path: String,
+    pub key: StreamRef,
+    /// Frames that are silent only because their sound was lost.
+    pub filled_frames: u64,
+    pub frames: u64,
 }
 
 /// Samples of one stream, oldest first. `values` holds all channels of the

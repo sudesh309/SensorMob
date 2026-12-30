@@ -1,6 +1,6 @@
 //! Device, sensor and camera descriptions exchanged between peers.
 
-use crate::{DeviceId, ProtocolError, SensorId};
+use crate::{DeviceId, ProtocolError, SensorId, MAX_SOUND_CHANNELS, MAX_SOUND_RATE, MIN_SOUND_RATE};
 use serde::{Deserialize, Serialize};
 
 pub const MAX_NAME: usize = 128;
@@ -54,6 +54,8 @@ pub enum SensorKind {
     DigitalInput,
     AnalogInput,
     Other(String),
+    /// Since version 2.
+    Microphone,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -62,6 +64,9 @@ pub enum DataType {
     F64,
     I32,
     I64,
+    /// Sound, sent as [`crate::SoundBlock`]s and never as single samples.
+    /// Since version 2.
+    I16,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -121,6 +126,8 @@ pub enum AcquisitionMethod {
     /// Supplied by an external process over the JSONL socket.
     ExternalProducer,
     Simulated,
+    /// Since version 2.
+    AndroidAudioRecord,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -175,6 +182,18 @@ pub struct SensorDescriptor {
 }
 
 impl SensorDescriptor {
+    /// Whether it delivers [`crate::SoundBlock`]s instead of samples.
+    pub fn is_sound(&self) -> bool {
+        self.data_type == DataType::I16
+    }
+
+    /// Lowest protocol version that can describe this sensor. Older peers must
+    /// not be told about it: they could not read the message.
+    pub fn min_version(&self) -> u8 {
+        let new = self.is_sound() || self.kind == SensorKind::Microphone || self.method == AcquisitionMethod::AndroidAudioRecord;
+        if new { 2 } else { 1 }
+    }
+
     pub fn validate(&self) -> Result<(), ProtocolError> {
         let bad = |s: &'static str| Err(ProtocolError::Invalid(s));
         let long = |s: &str| s.len() > MAX_NAME;
@@ -212,6 +231,12 @@ impl SensorDescriptor {
         }
         if self.simulated != (self.method == AcquisitionMethod::Simulated) {
             return bad("simulated flag must match acquisition method");
+        }
+        if self.is_sound() {
+            let possible = |hz: &f64| hz.fract() == 0.0 && (MIN_SOUND_RATE as f64..=MAX_SOUND_RATE as f64).contains(hz);
+            if self.channels.len() > MAX_SOUND_CHANNELS || r.discrete_hz.is_empty() || !r.discrete_hz.iter().all(possible) {
+                return bad("sound format");
+            }
         }
         Ok(())
     }

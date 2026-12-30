@@ -120,6 +120,38 @@ fn the_whole_path_from_pairing_to_recovery() {
     });
     assert!(seen == [&sps[..], &idr].concat(), "configuration, then the untouched frame");
 
+    // Sound: a WAV file that does not end. Another rate ends it after all.
+    phone.add_microphone().unwrap();
+    phone.node.push_stream(id, StreamId(2), Some(48_000.0), true).unwrap();
+    wait("sound stream", || phone.node.peers()[0].outgoing.contains(&StreamId(2)));
+    let sound = tmp.path().join(format!("run/sound-{}-2.sock", phone.node.device_id().short()));
+    let mut n = 0;
+    let mut speak = |rate: u32, first: bool| {
+        n = if first { 0 } else { n + 1 };
+        let pcm = (0..1920).map(|i| (n * 1920 + i) as i16).collect();
+        phone.node.publish_sound(SensorId(2), now_ns(), n * 960, rate, pcm).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    speak(48_000, true);
+    wait("sound socket", || {
+        speak(48_000, false);
+        sound.exists()
+    });
+    let mut v = UnixStream::connect(&sound).unwrap();
+    v.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    let mut got = vec![0; 44 + 4 * 3840];
+    let mut have = 0;
+    wait("sound data", || {
+        speak(48_000, false);
+        have += v.read(&mut got[have..]).unwrap_or(0);
+        have == got.len()
+    });
+    assert_eq!(got[..44], sb_recorder::wav_header(48_000, 2, u32::MAX));
+    let pcm: Vec<_> = got[44..].as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
+    assert!(pcm.windows(2).all(|w| w[1] == w[0].wrapping_add(1)), "continuous");
+    speak(16_000, true);
+    wait("end of the old format", || v.read_to_end(&mut got).is_ok());
+
     // Recording on the Pi: off by default, controlled by the phone.
     assert_eq!(pi.json(&["status"])["recording"]["state"], "Off");
     assert_eq!(std::fs::read_dir(tmp.path().join("rec")).unwrap().count(), 0);

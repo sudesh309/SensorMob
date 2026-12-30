@@ -553,3 +553,152 @@ fn export_to_csv_and_charts() {
     assert!(load_series(dir.path(), &name, key(PI, 2), 100).is_err());
     assert!(export_csv(dir.path(), "../x", out.path()).is_err());
 }
+
+const RATE: u32 = 16_000;
+const FRAMES: u64 = 320;
+
+fn microphone_info(channels: usize) -> StreamInfo {
+    let mut i = sensor_info(PHONE, DeviceKind::Android, Origin::Local, 9, ClockDomain::AndroidElapsedRealtime);
+    let StreamMedia::Sensor(d) = &mut i.media else { unreachable!() };
+    d.kind = SensorKind::Microphone;
+    d.data_type = DataType::I16;
+    d.channels = (0..channels).map(|c| format!("{c}")).collect();
+    d.rates.discrete_hz = vec![RATE as f64];
+    i
+}
+
+/// Value of a frame, different for every position and channel.
+fn tone(frame: u64, ch: u64) -> i16 {
+    (frame * (2 + ch) % 20_011) as i16
+}
+
+/// The n-th block of 20 ms, stereo.
+fn block(take: u32, n: u64) -> Arc<Vec<u8>> {
+    let pcm = (n * FRAMES..(n + 1) * FRAMES).flat_map(|f| [tone(f, 0), tone(f, 1)]).collect();
+    Arc::new(SoundBlock { rate_hz: RATE, channels: 2, take, first_frame: n * FRAMES, pcm }.encode())
+}
+
+/// Rate, channels and values of a WAV file, read by the rules of the format.
+fn read_wav(p: &Path) -> (u32, u16, Vec<i16>) {
+    let b = std::fs::read(p).unwrap();
+    let u32_at = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+    assert_eq!((&b[..4], &b[8..16], &b[36..40]), (&b"RIFF"[..], &b"WAVEfmt "[..], &b"data"[..]));
+    assert_eq!((u32_at(4) as usize + 8, u32_at(40) as usize + 44), (b.len(), b.len()), "sizes in the header");
+    let ch = u16::from_le_bytes([b[22], b[23]]);
+    assert_eq!((b[20], u32_at(28), b[32], b[34]), (1, u32_at(24) * ch as u32 * 2, ch as u8 * 2, 16));
+    (u32_at(24), ch, b[44..].as_chunks::<2>().0.iter().map(|x| i16::from_le_bytes(*x)).collect())
+}
+
+#[test]
+fn sound_is_stored_and_exported_bit_by_bit() {
+    let r = rig();
+    r.rec.describe(microphone_info(2));
+    let n = r.start(Selection::mode(Mode::Full));
+    let k = key(PHONE, 9);
+    // Block 5 is lost, 8 arrives late, and the microphone is restarted once.
+    for i in [0, 1, 2, 3, 4, 6, 7, 9, 8, 10] {
+        assert_eq!(r.rec.offer_sound(k, i, i * 20_000_000, &block(1, i)), Offer::Accepted);
+    }
+    r.rec.offer_sound(k, 10, 200_000_000, &block(1, 10)); // a duplicate
+    for i in 0..3 {
+        r.rec.offer_sound(k, 11 + i, 900_000_000 + i * 20_000_000, &block(2, i));
+    }
+    let m = r.finish();
+    let s = &m.streams[0];
+    assert_eq!((s.records, s.missing, s.dropped, s.format_version), (13, 1, 0, 2));
+    assert!(s.files[0].path.starts_with("devices/android/") && s.files[0].path.contains("/microphone/sound_00009_"), "{}", s.files[0].path);
+
+    let out = r.dir.path().join("wav");
+    let v = export_wav(&r.root(), &n, None, &out).unwrap();
+    assert_eq!(v.len(), 2, "one file per start");
+    assert_eq!((v[0].frames, v[0].filled_frames, v[0].started_ns), (11 * FRAMES, FRAMES, 0));
+    assert_eq!((v[1].frames, v[1].filled_frames, v[1].started_ns), (3 * FRAMES, 0, 900_000_000));
+    let (rate, ch, pcm) = read_wav(&v[0].path);
+    assert_eq!((rate, ch), (RATE, 2));
+    for f in 0..11 * FRAMES {
+        let want = if f / FRAMES == 5 { [0, 0] } else { [tone(f, 0), tone(f, 1)] };
+        assert_eq!(pcm[f as usize * 2..][..2], want, "frame {f}");
+    }
+
+    assert!(export_wav(&r.root(), &n, Some(key(PI, 1)), &out).unwrap().is_empty());
+    assert!(export_csv(&r.root(), &n, &out).unwrap().is_empty(), "sound is not a table");
+}
+
+#[test]
+fn long_gaps_and_restarts_of_the_source_begin_a_new_file() {
+    let r = rig();
+    r.rec.describe(microphone_info(2));
+    let n = r.start(Selection::mode(Mode::Full));
+    let k = key(PHONE, 9);
+    let hour = 3600 * 50;
+    r.rec.offer_sound(k, 1000, 0, &block(1, 0));
+    r.rec.offer_sound(k, 1001, 1, &block(1, hour));
+    // The app was restarted: numbers and takes begin again.
+    r.rec.describe(StreamInfo { instance_id: 2, ..microphone_info(2) });
+    r.rec.offer_sound(k, 0, 2, &block(1, 0));
+    r.rec.offer_sound(k, 1, 3, &block(1, 1));
+    r.finish();
+    let v = export_wav(&r.root(), &n, Some(k), &r.dir.path().join("wav")).unwrap();
+    assert_eq!(v.iter().map(|f| (f.frames, f.filled_frames)).collect::<Vec<_>>(), [(FRAMES, 0), (FRAMES, 0), (2 * FRAMES, 0)]);
+}
+
+#[test]
+fn levels_are_relative_to_full_scale() {
+    let r = rig();
+    r.rec.describe(microphone_info(2));
+    let n = r.start(Selection::mode(Mode::Full));
+    for i in 0..10u64 {
+        // Left: a full-scale square wave, right: silence, then half of it.
+        let pcm = (0..FRAMES).flat_map(|f| [if f % 2 == 0 { i16::MIN } else { i16::MAX }, if i < 5 { 0 } else { 16_384 }]).collect();
+        let b = SoundBlock { rate_hz: RATE, channels: 2, take: 1, first_frame: i * FRAMES, pcm };
+        r.rec.offer_sound(key(PHONE, 9), i, i, &Arc::new(b.encode()));
+    }
+    r.finish();
+    let v = load_series(&r.root(), &n, key(PHONE, 9), 2).unwrap();
+    let db: Vec<_> = v.iter().map(|s| s.values.to_f64()).collect();
+    assert_eq!(db.len(), 2);
+    assert!(db.iter().all(|x| x[0].abs() < 0.01), "{db:?}");
+    assert!(db[0][1] == -120.0 && (db[1][1] + 6.02).abs() < 0.01, "{db:?}");
+}
+
+#[test]
+fn interrupted_sound_is_recovered() {
+    let r = rig();
+    r.rec.describe(microphone_info(2));
+    let n = r.start(Selection::mode(Mode::Full));
+    for i in 0..100 {
+        r.rec.offer_sound(key(PHONE, 9), i, i * 20_000_000, &block(1, i));
+    }
+    std::thread::sleep(Duration::from_millis(700));
+    // The copy looks like the disk after a crash; the tail is damaged.
+    let crashed = r.dir.path().join("crashed");
+    copy_tree(&r.root(), &crashed);
+    let f = find(&crashed, ".sbr");
+    let data = std::fs::read(&f).unwrap();
+    std::fs::write(&f, &data[..data.len() - 7]).unwrap();
+    assert_eq!(recover_sessions(&crashed, None).unwrap(), [n.clone()]);
+    let v = verify_session(&crashed, &n).unwrap();
+    assert!(v.is_intact(), "{v:?}");
+    let m = Manifest::load(&crashed.join(&n)).unwrap();
+    assert_eq!((m.streams[0].records, m.streams[0].format_version), (99, 2));
+    assert_eq!(export_wav(&crashed, &n, None, &r.dir.path().join("wav")).unwrap()[0].frames, 99 * FRAMES);
+}
+
+/// Recordings made before sound existed must stay readable.
+#[test]
+fn version_1_recordings_are_still_read() {
+    let r = rig();
+    let n = r.start(Selection::mode(Mode::Uplink));
+    r.offer_everything(0..10);
+    let m = r.finish();
+    assert_eq!(m.streams[0].format_version, 1, "sensor files do not change");
+    let file = std::fs::read(r.root().join(&n).join(&m.streams[0].files[0].path)).unwrap();
+    assert_eq!(&file[..8], b"SBREC\0\0\x01");
+    let p = r.root().join(&n).join("manifest.json");
+    let text = std::fs::read_to_string(&p).unwrap();
+    std::fs::write(&p, text.replacen("\"version\": 2", "\"version\": 1", 1)).unwrap();
+    assert_eq!(Manifest::load(&r.root().join(&n)).unwrap().version, 1);
+    assert_eq!(load_series(&r.root(), &n, key(PHONE, 1), 100).unwrap().len(), 10);
+    std::fs::write(&p, text.replacen("\"version\": 2", "\"version\": 3", 1)).unwrap();
+    assert!(Manifest::load(&r.root().join(&n)).is_err());
+}

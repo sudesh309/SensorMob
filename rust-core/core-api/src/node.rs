@@ -2,7 +2,7 @@
 
 use crate::connect::{self, PairingWindow, Supervisor};
 use crate::session::{Rates, RxStream, Session};
-use crate::{lock, now_ns, udp, unix_seconds, ConnectionState, CoreError, Event, IncomingFrame, NodeConfig, NodeHandler};
+use crate::{lock, now_ns, udp, unix_seconds, ConnectionState, CoreError, Event, IncomingFrame, IncomingSound, NodeConfig, NodeHandler};
 use crate::{PeerPermissions, TelemetryQos, TransportKind, Tuning};
 use sb_clock::{ClockEstimate, ClockEstimator};
 use sb_crypto::{Identity, PairingCode, SessionCrypto, TrustStore, TrustedPeer};
@@ -33,6 +33,8 @@ struct Publisher {
     shape: Option<(DataType, usize)>,
     next_seq: u64,
     frame_index: u64,
+    /// Sound: number of the current take, its rate and its next frame.
+    take: (u32, u32, u64),
     sessions: Vec<Arc<Session>>,
     /// Latest SPS/PPS, repeated in front of every keyframe.
     codec_config: Vec<u8>,
@@ -359,6 +361,31 @@ impl Node {
         Ok(())
     }
 
+    /// Publish sound of a microphone, channels interleaved. `timestamp_ns` is
+    /// the acquisition time of the first frame, `first_frame` its position since
+    /// the microphone started; 0 begins a new take. Skip positions for sound
+    /// that was lost, so that the gap stays visible.
+    pub fn publish_sound(&self, id: SensorId, timestamp_ns: u64, first_frame: u64, rate_hz: u32, pcm: Vec<i16>) -> Result<(), CoreError> {
+        let stream = StreamId::for_sensor(id);
+        let p = self.0.publisher(stream).ok_or(sb_registry::RegistryError::UnknownSensor(id))?;
+        let mut p = lock(&p);
+        let Some((DataType::I16, channels)) = p.shape else { return Err(CoreError::Invalid("not a microphone")) };
+        let (take, rate, next) = p.take;
+        let new = first_frame == 0;
+        if !new && (rate != rate_hz || first_frame < next) {
+            return Err(CoreError::Invalid("sound does not continue the current take"));
+        }
+        let b = SoundBlock { rate_hz, channels: channels as u8, take: if new { take.wrapping_add(1) } else { take }, first_frame, pcm };
+        b.validate()?;
+        p.take = (b.take, rate_hz, first_frame + b.frames() as u64);
+        let seq = p.next_seq;
+        p.next_seq += 1;
+        let payload = Arc::new(b.encode());
+        self.0.recorder.offer_sound(p.info.key, seq, timestamp_ns, &payload);
+        p.sessions.iter().for_each(|s| s.push_sound(stream, seq, timestamp_ns, &payload));
+        Ok(())
+    }
+
     pub fn upsert_camera(&self, c: CameraDescriptor) -> Result<(), CoreError> {
         let i = &self.0;
         let stream = StreamId::for_camera(c.camera_id);
@@ -452,7 +479,14 @@ impl Node {
         };
         if let Some(s) = session {
             if on {
-                i.open_outgoing(&s, stream)?;
+                if let Err(e) = i.open_outgoing(&s, stream) {
+                    // Refused: above all a microphone must not keep running.
+                    lock(&i.peers).entry(device).or_default().pushes.remove(&stream);
+                    if let Some(sensor) = stream.sensor() {
+                        i.demand(sensor, Demand::Push(device), None)?;
+                    }
+                    return Err(e);
+                }
             } else {
                 i.close_outgoing(&s, stream, CloseReason::Requested);
             }
@@ -548,7 +582,7 @@ impl Node {
                     loss_permille: rates.loss_permille,
                     latency_ns: rates.latency_ns,
                     queue_fill_permille: q.fill_permille,
-                    send_dropped: q.sensor_dropped + q.video_dropped,
+                    send_dropped: q.sensor_dropped + q.sound_dropped + q.video_dropped,
                     rejected_datagrams: count(|c| &c.rx_rejected),
                     tx_datagrams: count(|c| &c.tx_datagrams),
                     rx_datagrams: count(|c| &c.rx_datagrams),
@@ -680,7 +714,8 @@ impl Inner {
             p.lost_at = None;
             (p.session.replace(s.clone()), p.wants.clone(), p.pushes.clone())
         };
-        let info = lock(&self.caps).snapshot().clone();
+        let mut info = lock(&self.caps).snapshot().clone();
+        info.sensors.retain(|d| d.min_version() <= s.version);
         s.send_control(Control::Capabilities(info));
         if s.kind == TransportKind::Wifi {
             let port = self.udp_socket().and_then(|u| u.local_addr().ok()).map_or(0, |a| a.port());
@@ -747,8 +782,9 @@ impl Inner {
     }
 
     fn broadcast(&self, c: &Control) {
+        let min_version = if let Control::SensorUpsert { sensor, .. } = c { sensor.min_version() } else { 1 };
         let all: Vec<_> = lock(&self.peers).values().filter_map(|p| p.session.clone()).collect();
-        all.iter().for_each(|s| s.send_control(c.clone()));
+        all.iter().filter(|s| s.version >= min_version).for_each(|s| s.send_control(c.clone()));
     }
 
     // ---- publishers and demand ---------------------------------------------------
@@ -781,7 +817,7 @@ impl Inner {
                 p.shape = shape;
             }
             None => {
-                let p = Publisher { info, shape, next_seq: 0, frame_index: 0, sessions: vec![], codec_config: vec![] };
+                let p = Publisher { info, shape, next_seq: 0, frame_index: 0, take: (0, 0, 0), sessions: vec![], codec_config: vec![] };
                 all.insert(stream, Arc::new(Mutex::new(p)));
             }
         }
@@ -812,6 +848,12 @@ impl Inner {
             match stream.sensor() {
                 Some(id) => {
                     let d = caps.sensor(id).ok_or(sb_registry::RegistryError::UnknownSensor(id))?;
+                    if d.min_version() > s.version {
+                        return Err(CoreError::Invalid("the software of the other device is too old for microphones"));
+                    }
+                    if d.is_sound() && !s.kind.carries_sound() {
+                        return Err(CoreError::Invalid("Bluetooth LE is too slow for sound"));
+                    }
                     let rate_hz = d.current_rate_hz.unwrap_or(1.0);
                     (StreamSpec::Sensor { sensor_id: id, rate_hz }, d.clock, d.simulated)
                 }
@@ -947,6 +989,11 @@ impl Inner {
                 self.on_batch(s, h.stream_id, b, m.payload.len());
                 Ok(())
             }
+            MsgType::Sound => {
+                let b = SoundBlock::decode(&m.payload).map_err(|e| e.to_string())?;
+                self.on_sound(s, &h, &b, m.payload);
+                Ok(())
+            }
             MsgType::Video => {
                 let f = VideoFrame::decode(&m.payload).map_err(|e| e.to_string())?;
                 self.on_frame(s, &h, &f);
@@ -956,8 +1003,12 @@ impl Inner {
     }
 
     fn on_batch(&self, s: &Arc<Session>, stream: StreamId, b: SampleBatch, bytes: usize) {
-        let Some(clock) = lock(&s.rx).get(&stream).map(|r| r.clock) else { return };
         let count = b.len() as u64;
+        let clock = match lock(&s.rx).get_mut(&stream) {
+            None => return,
+            Some(r) if r.sound_channels.is_none() => r.clock,
+            Some(r) => return r.missing += count,
+        };
         // Overlaps appear after a failover; deliver every sample exactly once.
         let (fresh, lost) = {
             let mut p = lock(&self.peers);
@@ -1002,6 +1053,36 @@ impl Inner {
         if let Some(p) = part {
             deliver(&p);
         }
+    }
+
+    fn on_sound(&self, s: &Arc<Session>, h: &Header, b: &SoundBlock, payload: Vec<u8>) {
+        let stream = h.stream_id;
+        let clock = match lock(&s.rx).get_mut(&stream) {
+            None => return,
+            Some(r) if r.sound_channels == Some(b.channels as usize) => r.clock,
+            // Descriptions overtake queued data, so a changed one is no offence.
+            Some(r) => return r.missing += 1,
+        };
+        let (verdict, lost) = {
+            let mut p = lock(&self.peers);
+            let Some(p) = p.get_mut(&s.peer) else { return };
+            let t = p.trackers.entry(stream).or_default();
+            let before = t.missing();
+            let v = t.observe(h.sequence);
+            (v, t.missing().saturating_sub(before))
+        };
+        if !verdict.is_new() {
+            return;
+        }
+        if let Some(r) = lock(&s.rx).get_mut(&stream) {
+            r.received += 1;
+            r.missing += lost;
+            r.bytes += payload.len() as u64;
+        }
+        self.note_latency(s, clock, h.timestamp_ns);
+        self.recorder.offer_sound(StreamKey { device_id: s.peer, stream_id: stream }, h.sequence, h.timestamp_ns, &Arc::new(payload));
+        let late = verdict == SequenceVerdict::Late;
+        self.handler.on_sound(IncomingSound { from: s.peer, stream, sequence: h.sequence, timestamp_ns: h.timestamp_ns, late, block: b });
     }
 
     fn note_latency(&self, s: &Session, clock: Option<ClockDomain>, ts: u64) {
@@ -1251,8 +1332,12 @@ impl Inner {
                 instance_id: d.info.instance_id,
             }
         };
+        let sound_channels = match &info.media {
+            StreamMedia::Sensor(d) if d.is_sound() => Some(d.channels.len()),
+            _ => None,
+        };
         self.recorder.describe(info);
-        let new = lock(&s.rx).insert(stream, RxStream { clock: Some(clock), ..Default::default() }).is_none();
+        let new = lock(&s.rx).insert(stream, RxStream { clock: Some(clock), sound_channels, ..Default::default() }).is_none();
         if new {
             self.emit(Event::StreamOpened { device: s.peer, stream });
         }

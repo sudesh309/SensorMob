@@ -345,6 +345,10 @@ impl Recorder {
     pub fn offer_batch(&self, key: StreamKey, b: &SampleBatch) -> Offer {
         self.offer(key, || Payload::Samples(b.clone()))
     }
+    /// `block` is an encoded `SoundBlock`.
+    pub fn offer_sound(&self, key: StreamKey, sequence: u64, timestamp_ns: u64, block: &Arc<Vec<u8>>) -> Offer {
+        self.offer(key, || Payload::Sound { sequence, timestamp_ns, block: block.clone() })
+    }
     pub fn offer_frame(&self, key: StreamKey, sequence: u64, timestamp_ns: u64, keyframe: bool, data: &[u8]) -> Offer {
         self.offer(key, || Payload::Frame { sequence, timestamp_ns, keyframe, data: data.to_vec() })
     }

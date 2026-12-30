@@ -11,6 +11,7 @@ pub mod ids;
 pub mod model;
 pub mod sample;
 pub mod sequence;
+pub mod sound;
 pub mod video;
 
 pub use control::*;
@@ -20,12 +21,13 @@ pub use ids::*;
 pub use model::*;
 pub use sample::{ACCURACY_UNKNOWN, Sample, SampleBatch, SampleValues};
 pub use sequence::{SequenceTracker, SequenceVerdict};
+pub use sound::{SoundBlock, MAX_SOUND_CHANNELS, MAX_SOUND_RATE, MIN_SOUND_RATE};
 pub use video::VideoFrame;
 
 /// Lowest protocol version this build can speak.
 pub const PROTOCOL_MIN: u8 = 1;
 /// Highest protocol version this build can speak.
-pub const PROTOCOL_MAX: u8 = 1;
+pub const PROTOCOL_MAX: u8 = 2;
 
 /// Upper bound for one complete (reassembled) message payload.
 pub const MAX_MESSAGE_PAYLOAD: usize = 4 * 1024 * 1024;

@@ -156,6 +156,7 @@ fn check_chunk(c: &Chunk) -> Result<Vec<(u64, u64)>, RecorderError> {
     let v: Vec<_> = match c.kind {
         ChunkKind::Samples => c.decode_samples()?.samples().iter().map(|s| (s.sequence, s.timestamp_ns)).collect(),
         ChunkKind::Frames => c.decode_frames()?.iter().map(|f| (f.sequence, f.timestamp_ns)).collect(),
+        ChunkKind::Sound => c.decode_sound().map(|_| vec![(c.first_sequence, c.first_timestamp_ns)])?,
     };
     if v.len() != c.count as usize {
         return Err(RecorderError::Corrupt("chunk record count"));
@@ -253,7 +254,7 @@ fn recover_one(dir: &Path) -> Result<(), RecorderError> {
         let video = info.is_video();
         streams.insert(info.key, StreamRecord {
             format: if video { "mp4" } else { "sbr" }.into(),
-            format_version: crate::container::FORMAT_VERSION,
+            format_version: info.container_version().into(),
             files: if video { vec![] } else { vec![file] },
             records: n,
             first_sequence: pairs_first.map(|p| p.0),

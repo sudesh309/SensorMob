@@ -47,19 +47,33 @@ fn close_drains_then_ends_and_wakes_waiters() {
 }
 
 fn q(video: usize) -> SendQueue<&'static str> {
-    SendQueue::new(ClassLimits { control_items: 2, sensor_bytes: 100, video_bytes: video })
+    SendQueue::new(ClassLimits { control_items: 2, sensor_bytes: 100, sound_bytes: 100, video_bytes: video })
 }
 const KEY: VideoTag = VideoTag { stream: 1, sync: true };
 const DELTA: VideoTag = VideoTag { stream: 1, sync: false };
 
 #[test]
-fn control_preempts_sensor_preempts_video() {
+fn control_preempts_sensor_preempts_sound_preempts_video() {
     let q = q(100);
     assert!(!q.push_video("v", 1, KEY));
+    q.push_sound("m", 1);
     q.push_sensor("s", 1);
     assert!(q.push_control("c"));
     let order: Vec<_> = std::iter::from_fn(|| q.pop(NOW)).map(|i| i.item).collect();
-    assert_eq!(order, ["c", "s", "v"]);
+    assert_eq!(order, ["c", "s", "m", "v"]);
+}
+
+#[test]
+fn sound_never_displaces_other_readings() {
+    let q = q(100);
+    q.push_sensor("s", 90);
+    assert_eq!(q.push_sound("m1", 60), 0);
+    assert_eq!(q.push_sound("m2", 60), 1, "the oldest sound goes");
+    assert_eq!(q.push_sound("huge", 101), 1);
+    let s = q.stats();
+    assert_eq!((s.sensor_dropped, s.sound_dropped, s.sensor_bytes, s.sound_bytes), (0, 2, 90, 60));
+    let order: Vec<_> = std::iter::from_fn(|| q.pop_urgent(NOW)).map(|i| i.item).collect();
+    assert_eq!(order, ["s", "m2"]);
 }
 
 #[test]
@@ -97,7 +111,7 @@ fn keyframe_replaces_backlog_and_streams_are_isolated() {
 
 #[test]
 fn video_is_not_starved_by_sensors() {
-    let q = SendQueue::new(ClassLimits { control_items: 1, sensor_bytes: 1000, video_bytes: 100 });
+    let q = SendQueue::new(ClassLimits { control_items: 1, sensor_bytes: 1000, sound_bytes: 1000, video_bytes: 100 });
     let _ = q.push_video("v", 1, KEY);
     (0..200).for_each(|_| {
         q.push_sensor("s", 1);

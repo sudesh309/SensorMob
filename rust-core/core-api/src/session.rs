@@ -25,6 +25,7 @@ const CONTROL_BURST: f64 = 2000.0;
 pub(crate) enum Outgoing {
     Control(Box<Control>),
     Sensor { stream: StreamId, simulated: bool, batch: SampleBatch },
+    Sound { stream: StreamId, simulated: bool, sequence: u64, timestamp_ns: u64, payload: Arc<Vec<u8>> },
     Video { header_flags: u16, stream: StreamId, sequence: u64, timestamp_ns: u64, payload: Arc<Vec<u8>> },
 }
 
@@ -37,6 +38,8 @@ struct OutStream {
 #[derive(Default)]
 pub(crate) struct RxStream {
     pub clock: Option<ClockDomain>,
+    /// Set for microphones: how many channels their blocks must have.
+    pub sound_channels: Option<usize>,
     pub received: u64,
     pub missing: u64,
     pub bytes: u64,
@@ -77,7 +80,7 @@ pub(crate) struct Session {
     pub link_peer: String,
     pub started: Instant,
     initiator: bool,
-    version: u8,
+    pub version: u8,
     peer_ip: Option<std::net::IpAddr>,
     pub queue: SendQueue<Outgoing>,
     closer: Arc<dyn Closer>,
@@ -216,6 +219,11 @@ impl Session {
             o.batch = SampleBatch::new(s).ok();
             o.since = Instant::now();
         }
+    }
+
+    pub fn push_sound(&self, stream: StreamId, sequence: u64, timestamp_ns: u64, payload: &Arc<Vec<u8>>) {
+        let Some(simulated) = lock(&self.out).get(&stream).map(|o| o.simulated) else { return };
+        self.queue.push_sound(Outgoing::Sound { stream, simulated, sequence, timestamp_ns, payload: payload.clone() }, 64 + payload.len());
     }
 
     fn enqueue_batch(&self, stream: StreamId, simulated: bool, batch: SampleBatch) {
@@ -389,6 +397,12 @@ impl Session {
                 let h = self.header(inner, MsgType::SensorBatch, f, stream, batch.first().sequence, batch.first().timestamp_ns);
                 let low = inner.telemetry_qos() == TelemetryQos::LowLatency;
                 (Message { header: h, payload: batch.encode() }, udp.filter(|_| low))
+            }
+            Outgoing::Sound { stream, simulated, sequence, timestamp_ns, payload } => {
+                let f = if simulated { flags::SIMULATED } else { 0 };
+                let h = self.header(inner, MsgType::Sound, f, stream, sequence, timestamp_ns);
+                let low = inner.telemetry_qos() == TelemetryQos::LowLatency;
+                (Message { header: h, payload: payload.to_vec() }, udp.filter(|_| low))
             }
             Outgoing::Video { header_flags, stream, sequence, timestamp_ns, payload } => {
                 let h = self.header(inner, MsgType::Video, header_flags, stream, sequence, timestamp_ns);
