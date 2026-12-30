@@ -20,6 +20,8 @@ UNO Q.** All readings were generated or came from the emulator.
 | Android 14 emulator | its microphone at 8 and 48 kHz: recorded, checked, exported; microphones blocked in Android | 2 passed |
 | Android 14 emulator | by hand: switch a microphone on, answer Android's questions, send the app to the background | records 16 kHz stereo, not silenced, also in the background |
 | Android 14 emulator | release build with code shrinking: start, sensor page, switch a sensor on | works |
+| Android 14 emulator | new design: Google's accessibility checks on 12 pages, light and dark, with real drawing | 24 of 24 without error or remark, after three corrections |
+| Android 14 emulator | new design, release build, by hand: start, camera on and off, a question, launcher icon | works |
 | Android 14 emulator | published APK (build 7): install, start, pair with a real daemon by code, connect | works |
 | Android 14 emulator | update signed with the same key | pairing and identity kept, reconnects by itself |
 | Android 14 emulator | update with another key; older version | Android refuses both |
@@ -87,8 +89,23 @@ Measured on a PC with the line slowed down to 115200 baud, 6 inputs:
   Android 9 (Android lint).
 - In the bar of a running recording, *Stop recording* lay inside a larger area
   that opened another page (app tests).
+- *Back* while pairing left the search instead of returning to the devices found
+  (reading the code; now an app test).
+- Border colour slightly below the contrast that Google's check asks for; a button
+  on *Live* with the same name as a tab; the camera picture had sharp corners
+  (emulator).
+- After *Stop camera* the last picture stayed visible behind "Camera is off"
+  (emulator).
+- An app test failed now and then because two versions of Android in one process
+  shared the Rust core. Only tests were affected.
 - A status that was already outdated could replace a newer one for up to a second
   (emulator).
+
+## Not explained
+
+Once, the daemon gave an app test no pairing code. 522 further starts, 115 of them
+under full load, did not repeat it. The test now waits until the daemon reports that
+it listens, and prints the daemon's messages if there is no code.
 
 ## Not tested
 

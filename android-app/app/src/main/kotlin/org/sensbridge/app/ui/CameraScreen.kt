@@ -105,7 +105,8 @@ fun CameraScreen(b: Bridge) {
                     update = { it.holder.setFixedSize(size.width, size.height) },
                     modifier = Modifier.heightIn(max = 480.dp).aspectRatio(if (onEnd) size.height.toFloat() / size.width else size.width.toFloat() / size.height),
                 )
-                if (!on) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Covers the last picture, which Android leaves standing: it would look as if the camera still ran.
+                if (!on) Column(Modifier.matchParentSize().background(Color.Black), Arrangement.spacedBy(8.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                     Symbol(R.drawable.sym_videocam_off, Modifier.size(40.dp), color = Color.White)
                     Text("Camera is off", color = Color.White, style = MaterialTheme.typography.titleMedium)
                 }

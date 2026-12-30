@@ -7,7 +7,7 @@ Updated 2026-12-30. For whoever continues, person or tool.
 | 0 Feasibility and environment | done: [environment](../reports/ENVIRONMENT.md), [architecture](ARCHITECTURE.md), [requirements](REQUIREMENTS.md), [risks](RISKS.md) |
 | 1 Contracts | done, protocol version 2 (sound) with test vectors |
 | 2 Rust core | done |
-| 3 Android app | done; tested in an emulator, not on a phone |
+| 3 Android app | done, with a design for all pages ([ADR 16](ADR/0016-one-design-from-few-parts.md)); tested in an emulator, not on a phone |
 | 4 Raspberry Pi service | done; not run on a Pi |
 | 5 UNO Q | done; not run on a board |
 | 6 Integration | done on one PC and in the emulator; **open on hardware** |
@@ -31,7 +31,7 @@ Raspberry Pi or PC running `sensbridge-pi`. Then `RASPBERRY_PI.md` and
 
 ## Ideas for later
 
-- Emulator tests on GitHub
+- Emulator tests on GitHub, first of all `ScreensTest` with Google's accessibility checks
 - Microphones of the boards (ALSA), compressed sound, a level meter on the boards
 - Other languages in the app
 - Video from the boards
